@@ -268,7 +268,7 @@ void Solo::reset() {
     cooldown=healDelay=invincible=accumulator=0;
     pending={};lethal=headshot=false;
     recovery=0;revivesUsed=0;quickRevive=false;
-    beast=crateBroken=hasKey=hasPen=penPlaced=hasWorm=hasBadge=false;
+    beast=crateBroken=hasKey=hasPen=penPlaced=hasWorm=hasBadge=badgePlaced=false;
     defenseBag.clear();
     pulling=-1;aimHeld=false;pullTime=travelTime=0;
     usedBasins.clear();transformed=shock=0;manaTicks=0;
@@ -357,13 +357,17 @@ bool Solo::inRitualRoom() const {
     return true;
 }
 int Solo::tableAction() const {
+    if(hasBadge && !beast && !recovery && facingTable(map.detectiveTrigger))return 11;
     if(!atMagicianTable())return 0;
     return hasPen?6:scripts.ritual.relic?8:hasKey?7:9;
 }
 bool Solo::atMagicianTable() const {
     if(beast || recovery || (!hasPen && !scripts.ritual.relic &&
        (!penPlaced || scripts.crane.ritualState!=1 || scripts.ritual.outcomePC)))return false;
-    auto v=delta(map.ritualTrigger,camera.eye);
+    return facingTable(map.ritualTrigger);
+}
+bool Solo::facingTable(Vec trigger) const {
+    auto v=delta(trigger,camera.eye);
     float d=sqrt(dot(v,v));
     if(d<1 || d>96 || abs(v[2])>64)return false;
     for(float& f:v)f/=d;
@@ -501,6 +505,10 @@ bool Solo::beastInput(Input& in) {
         } else if(nearPen()) {
             scripts.takePen(elapsed);hasPen=true;activate(scripts.crane.found);
             sounds.push_back(Cue::memento);in.interact=false;
+        } else if(tableAction()==11) {
+            scripts.placeBadge();hasBadge=false;badgePlaced=true;
+            activate(scripts.badge.ready);
+            sounds.push_back(Cue::place);in.interact=false;
         } else if(atMagicianTable()) {
             if(hasPen) {
                 scripts.placePen();hasPen=false;penPlaced=true;

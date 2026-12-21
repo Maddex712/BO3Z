@@ -93,7 +93,9 @@ struct World {
     Model victim;
     Model ritualKey,relic;
     std::vector<Placement> keeperSpawns;
-    Placement badgeCrate,badgeDrop;
+    Placement badgeCrate,badgeDrop,detectiveCircle;
+    Vec detectiveTrigger{},detectiveAnchor{};
+    std::vector<Placement> scriptTables;
     Vec badgeTrigger{},badgeHalf{};
     std::vector<Placement> badgeSpawns;
     Model crane,cargo,pen,keeper,badge;

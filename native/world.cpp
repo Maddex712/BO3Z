@@ -73,6 +73,11 @@ vector<Vec> starts(string_view text,World& world) {
         bool pen=name=="memento_magician_drop_point" || name=="quest_ritual_item_placed_magician";
         bool table=name=="ritual_pedestal" && value("script_string")=="ritual_magician";
         bool useTable=name=="quest_ritual_usetrigger_magician";
+        bool rubyUse=name=="quest_ritual_usetrigger_detective";
+        bool rubyAnchor=name=="defend_area_detective";
+        bool scriptTable=name=="ritual_pedestal" && (value("script_string")=="ritual_detective" ||
+                         value("script_string")=="ritual_femme");
+        bool rubyCircle=name=="quest_ritual_magic_circle_on" && value("script_string")=="ritual_detective";
         bool defense=name=="defend_area_spawn_point_magician" && note=="spawn_location";
         bool center=name=="defend_area_volume_magician" && value("model")=="?68";
         bool anchor=name=="defend_area_magician";
@@ -92,6 +97,7 @@ vector<Vec> starts(string_view text,World& world) {
         bool candle=fx.starts_with("light/fx_light_candle_");
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
         if(!stair && !box && !hook && !kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
+           !rubyUse && !scriptTable && !rubyCircle && !rubyAnchor &&
            !guard && !badge && !cargo && !smash &&
            !keeper && !pen && !table && !useTable && !burst && !defense && !center && !anchor &&
            !circle && name!="initial_spawn_points" && name!="quest_personal_item_canal_door")continue;
@@ -105,11 +111,21 @@ vector<Vec> starts(string_view text,World& world) {
             world.canalOrigin=v;
         } else if(useTable)world.ritualTrigger=v;
         else if(center)world.defenseCenter=v;
+        else if(rubyUse)world.detectiveTrigger=v;
+        else if(scriptTable) {
+            float yaw=0;
+            auto angles=value("angles");
+            check(value("model")=="p7_zm_zod_table_ritual" && (angles.empty() ||
+                  (sscanf(angles.c_str(),"%*f %f",&yaw)==1 && isfinite(yaw))),"Invalid ritual pedestal");
+            world.scriptTables.push_back({v,yaw*.01745329252f});
+        }
+        else if(rubyAnchor)world.detectiveAnchor=v;
         else if(smash)world.badgeTrigger=v;
-        else if(pen || table || keeper || defense || anchor || circle || guard || badge || cargo) {
+        else if(pen || table || keeper || defense || anchor || circle || guard || badge || cargo || rubyCircle) {
             float yaw;
             check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1 && isfinite(yaw),"Invalid ritual orientation");
-            auto& dest=circle?world.ritualCircle:defense?world.defenseSpawns.emplace_back():anchor?world.ritualAnchor:
+            auto& dest=rubyCircle?world.detectiveCircle:circle?world.ritualCircle:
+                       defense?world.defenseSpawns.emplace_back():anchor?world.ritualAnchor:
                        guard?world.badgeSpawns.emplace_back():badge?world.badgeDrop:cargo?world.badgeCrate:
                        keeper?world.keeperSpawns.emplace_back():table?world.ritualTable:
                        name=="memento_magician_drop_point"?world.penDrop:world.penTable;
@@ -199,6 +215,8 @@ vector<Vec> starts(string_view text,World& world) {
     }
     check(world.keeperSpawns.size()==2 && world.penDrop.pos!=Vec{} && world.penTable.pos!=Vec{} && world.ritualTrigger!=Vec{} &&
           world.ritualTable.pos!=Vec{},"Missing magician entities");
+    check(world.detectiveTrigger!=Vec{} && world.detectiveAnchor!=Vec{} && world.scriptTables.size()==2 &&
+          world.detectiveCircle.pos!=Vec{},"Missing detective ritual entities");
     check(world.stairs.size()==5,"Missing mechanical stairs");
     for(auto& [_,route]:world.stairs)
         check(route.gates.size()==2 && route.base.pos!=Vec{},"Incomplete stair assembly");
@@ -962,6 +980,31 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& em
         }
         w.transforms.push_back(t);
         ++w.placed;
+    }
+    // Two client-side pedestals have no static model instance. Share the
+    // original mesh and materials with the baked magician pedestal. The
+    // cloth and smaller props already have their own placements.
+    vector<Surface> pedestal;
+    for(auto& s:w.surfaces)if(s.object!=~0u && w.materials[s.object].name=="p7_zm_zod_table_ritual" &&
+                              w.transforms[s.transform].origin==w.ritualTable.pos)pedestal.push_back(s);
+    check(!pedestal.empty(),"Missing ritual pedestal mesh");
+    for(auto& table:w.scriptTables) {
+        float c=cos(table.yaw),s=sin(table.yaw);
+        unsigned id=w.transforms.size();
+        w.transforms.push_back({table.pos,{c,s,0},{-s,c,0},{0,0,1}});
+        for(auto part:pedestal) {
+            part.transform=id;
+            part.lo={1e6f,1e6f,1e6f};part.hi={-1e6f,-1e6f,-1e6f};
+            for(unsigned i=part.first;i<part.first+part.count;i++) {
+                auto [x,y,z]=w.vertices.at(w.indices.at(i)).position;
+                Vec p{x*c-y*s,x*s+y*c,z};
+                for(int j=0;j<3;j++) {
+                    part.lo[j]=min(part.lo[j],table.pos[j]+p[j]);
+                    part.hi[j]=max(part.hi[j],table.pos[j]+p[j]);
+                }
+            }
+            w.surfaces.push_back(part);
+        }
     }
 }
 

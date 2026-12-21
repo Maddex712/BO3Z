@@ -343,6 +343,18 @@ int main(int argc,char** argv) try {
                 script.placePen();
                 if(c.ritualState!=1 || c.questState!=2 || c.ready!="ritual_magician_ready" || w.program.crane.state)
                     throw runtime_error("Invalid magician quest fields");
+                script.placeBadge();
+                if(badge.ready!="ritual_detective_ready" || badge.ritualState!=1 || badge.questState!=2 ||
+                   c.ready!="ritual_magician_ready" || w.program.badge.ritualState)
+                    throw runtime_error("Detective placement changed another quest");
+                auto tag=assets.ritualFrame(w,{},0).pen.at(0).translation;
+                auto base=w.detectiveAnchor;
+                for(int i=0;i<3;i++)base[i]+=tag[i];
+                bool supported=false;
+                for(auto& s:w.surfaces)if(s.object!=~0u && w.materials.at(s.object).name=="p7_zm_zod_table_ritual" &&
+                    base[0]>=s.lo[0] && base[0]<=s.hi[0] && base[1]>=s.lo[1] && base[1]<=s.hi[1] &&
+                    abs(base[2]-s.hi[2])<1.f)supported=true;
+                if(!supported)throw runtime_error("No pedestal under the detective badge");
                 if(w.defenseSpawns.size()!=4 || w.defenseHalf!=t7::Vec{552,381.5f,128} ||
                    assets.ritualStart.frames.size()!=61 || assets.ritualLoop.frames.size()!=31 ||
                    assets.ritualEnd.frames.size()!=211 || assets.ritualFast.frames.size()!=16 ||

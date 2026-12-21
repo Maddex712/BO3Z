@@ -56,6 +56,8 @@ Click or press **Enter** to start. The desktop viewer also accepts a prepared `B
 
 **Canals** — Use the upper basin, cross the bridge and take the metal stairs down. Shock the yellow power box at the dead end. Double back past the base of the stairs and follow the bend under the bridge to the open grate. Face the crate and press **B** or **V** to smash it. Return to human form and retrace your steps from the basin. Press **X** or **E** to take the Detective Badge, then watch both ends of the canal for Keepers.
 
+**Ruby Rabbit** — From the upper Canals basin, cross the bridge and grapple to the gargoyle above the left balcony. Follow the rear stairs down two floors and shock the yellow box near the front entrance. As a human, climb the new outside stairs and go up one floor inside. Face the ritual table and press **X** or **E** to place the badge. The detective’s ritual stops there for now.
+
 **Practice** — Before starting, choose Junction, Canals, Waterfront, Footlight or Subway to play with gates open. Choose Starting Alley for normal gate prices.
 
 ## Controls

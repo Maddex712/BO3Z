@@ -110,6 +110,8 @@ For the Junction crane, pause during the swing and resume. Verify that the case 
 
 In Canals, use Beast melee at the open grate and pause during the break. Resume and verify that the badge appears after three animation frames. Only a human can take it. Android state entry 20 reports 10 for either action, with the prompt determined by entry 19. Collect the badge before the pen and repeat in reverse order. The two ambushes should each spawn two Keepers in their own district.
 
+For the Ruby Rabbit route, start with the badge at the upper basin. Use the west grapple, descend both rear staircases and shock the switch at the entrance. Return to the basin, enter by the new stairs and walk upstairs to the pedestal. Android entry 20 should report 11. Placing the badge should clear inventory bit 3 and leave the magician’s ritual unchanged.
+
 Check the magician’s room from both entrances. Entry 28 reports the defense percentage, −1 when idle, −2 during the ending animation or −3 during a failed attempt. Entry 29 reports seconds left to return. Pause during the defense and verify that progress, damage and enemy spawns freeze. After a failure the pen should stay on the table for a retry. After success the key should return and the Gateworm should be collectible once.
 
 Check that the lawyer appears after the key opens. The Gateworm appears briefly before it becomes collectible. Match entries 11, 23 and 30 carry sound events 0–31, 32–63 and 64–95. Entry 31 selects the key or Gateworm loop and reads −1 while silent. Check that the loop stops on pause, failure, pickup and reset. The `BO3Z` log reports the duration in milliseconds for streams that exceed SoundPool’s decoded buffer.

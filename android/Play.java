@@ -389,6 +389,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             }
             if(v[3]<100)line(c,""+v[3]+" HP",173,h-28,22,0xffff6a52);
             String message=v[10]>0?"REVIVING   "+v[10]:
+                    v[20]==11?"X   PLACE DETECTIVE BADGE":
                     v[20]==10?(v[19]>0?"B   SMASH CRATE":"X   TAKE DETECTIVE BADGE"):
                     v[20]==9?"SUMMONING KEY REQUIRED":v[20]==8?"X   TAKE GATEWORM":v[20]==7?"X   BEGIN RITUAL":
                     v[20]==6?"X   PLACE FOUNTAIN PEN":v[20]==5?"X   TAKE FOUNTAIN PEN":

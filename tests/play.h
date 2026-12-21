@@ -705,6 +705,45 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     face(game.map.badgeSpawns.front().pos);
     draw("badge-taken");
     cout<<"PASS Canals basin, grate, crate, detective badge and Keepers"<<endl;
+    // Start a separate route at the upper basin with the previously
+    // collected badge. Run its pickup callbacks before the movement test.
+    game.reset();
+    check(game.scripts.shockBox(9,2,"zombie_beast_lightning_dwl",1) &&
+          game.scripts.breakBadgeCrate(3) && game.scripts.advanceBadge(3.2f),"Badge setup");
+    game.scripts.takeBadge(4);game.hasBadge=true;
+    game.elapsed=12; // The original ambush has finished.
+    game.player.reset(basinFloor);game.camera.eye=game.player.eye();face({1965,-1843,290});
+    match.update(1.f/60,{.interact=true});
+    for(int i=0;i<70;i++)match.update(1.f/60,{});
+    walkTo(1950,-2050);walkTo(1190,-2050);
+    face(game.map.hooks.at(9).pos);
+    check(game.hookTarget()==9,"Ruby Rabbit grapple occluded");
+    match.update(1.f/60,{.aim=true});
+    for(int i=0;i<120;i++)match.update(1.f/60,{});
+    check(game.player.grounded() && abs(game.player.feet()[2]-640)<2,"Ruby Rabbit landing");
+    walkTo(1390,-1765);walkTo(1450,-1750);walkTo(1450,-1220);
+    walkTo(1950,-1220);walkTo(1950,-1445);walkTo(1530,-1445);
+    walkTo(1530,-1220);walkTo(1940,-1220);walkTo(1940,-1470);
+    walkTo(1750,-1470);walkTo(1750,-1715);walkTo(1662,-1715);
+    int rubyBox=game.scripts.stairSwitch.at("brothel");
+    face(game.map.boxes.at(rubyBox).light);
+    check(game.beast && game.shockTarget()==rubyBox,"Ruby Rabbit transformer unreachable");
+    match.update(1.f/60,{.fire=true});
+    for(int i=0;i<310;i++)match.update(1.f/60,{});
+    check(game.flags.contains("connect_canal_to_brothel"),"No Ruby Rabbit stairs");
+    if(game.beast)match.update(1.f/60,{.interact=true});
+    check(!game.beast && game.player.feet()==basinFloor,"Ruby Rabbit return");
+    walkTo(1950,-2050);walkTo(1370,-2050);walkTo(1370,-1940);
+    walkTo(1750,-1940);walkTo(1750,-1470);walkTo(1940,-1470);
+    walkTo(1940,-1220);walkTo(1530,-1220);walkTo(1530,-1445);walkTo(1755,-1465);
+    face(game.map.detectiveTrigger);
+    draw("ruby-table");
+    check(game.tableAction()==11 && !game.atMagicianTable(),"Detective ritual table unreachable");
+    match.update(1.f/60,{.interact=true});
+    check(!game.hasBadge && game.badgePlaced && game.flags.contains("ritual_detective_ready") &&
+          game.scripts.badge.ritualState==1 && game.scripts.crane.ritualState==0,"Badge registration failed");
+    draw("ruby-badge");
+    cout<<"PASS Ruby Rabbit grapple, two flights down, stair release, human climb and badge placement"<<endl;
     game.selectDistrict(0);match.screen=Screen::playing;
     game.reset();
     check(!game.hasBadge && game.scripts.badge.started<0 && game.scripts.badgeAmbush.start<0 &&

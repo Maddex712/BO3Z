@@ -1299,9 +1299,9 @@ struct Machine {
                     memento.pickupSound=str(0);
                 } else if(symbol==ritualReady) {
                     check(level && f.symbol==0x74d6b22f,"Unknown ritual notification");
-                    if(f.space==0xad23e503)out.crane.ready=str(0);
-                    else if(f.space==0x71e9cb84 && str(0)=="ritual_state_magician")out.crane.ritualState=num(1);
-                    else if(f.space==0x71e9cb84 && str(0)=="quest_state_magician")out.crane.questState=num(1);
+                    if(f.space==0xad23e503)memento.ready=str(0);
+                    else if(f.space==0x71e9cb84 && str(0)=="ritual_state_"+character)memento.ritualState=num(1);
+                    else if(f.space==0x71e9cb84 && str(0)=="quest_state_"+character)memento.questState=num(1);
                     else throw runtime_error("Unknown ritual field");
                 } else if(symbol==canal) {
                     auto& g=out.grate;
@@ -1636,12 +1636,16 @@ static void takeMemento(MapProgram& script,Machine::Site site,float time) {
 void MapProgram::takePen(float time) {takeMemento(*this,Machine::Site::Magician,time);}
 void MapProgram::takeBadge(float time) {takeMemento(*this,Machine::Site::Detective,time);}
 
-void MapProgram::placePen() {
-    check(!crane.pickupSound.empty() && crane.ready.empty(),"No carried memento");
-    Machine(*craftCode,*this,serverFields).run(Machine::ritualReady,0,{crane.item.substr(8)});
-    check(crane.ready=="ritual_magician_ready" && crane.ritualState==1 && crane.questState==2,
+static void placeMemento(MapProgram& script,Machine::Site site) {
+    Machine craft(*script.craftCode,script,script.serverFields,site);
+    auto& item=craft.memento;
+    check(!item.pickupSound.empty() && item.ready.empty(),"No carried memento");
+    craft.run(Machine::ritualReady,0,{item.item.substr(8)});
+    check(item.ready=="ritual_"+craft.character+"_ready" && item.ritualState==1 && item.questState==2,
           "Incomplete ritual registration");
 }
+void MapProgram::placePen() {placeMemento(*this,Machine::Site::Magician);}
+void MapProgram::placeBadge() {placeMemento(*this,Machine::Site::Detective);}
 
 float MapProgram::spawnInterval(int round) const {
     return spawnIntervals.at(clamp(round,1,60)-1);

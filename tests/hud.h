@@ -150,7 +150,8 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.recovery>0)text("REVIVING   "+to_string(int(ceil(s.recovery))),x,y+116,24,cream,.5f);
             else if(s.nearBadge())text(s.beast?"V   SMASH CRATE":"E   TAKE DETECTIVE BADGE",x,y+116,24,gold,.5f);
             else if(s.nearPen())text("E   TAKE FOUNTAIN PEN",x,y+116,24,gold,.5f);
-            else if(int action=s.tableAction())text(action==6?"E   PLACE FOUNTAIN PEN":action==7?"E   BEGIN RITUAL":
+            else if(int action=s.tableAction())text(action==11?"E   PLACE DETECTIVE BADGE":
+                    action==6?"E   PLACE FOUNTAIN PEN":action==7?"E   BEGIN RITUAL":
                     action==8?"E   TAKE GATEWORM":"SUMMONING KEY REQUIRED",x,y+116,24,gold,.5f);
             else if(s.shockTarget()>=0)text("LEFT CLICK   SHOCK",x,y+116,24,0xe2b7ff,.5f);
             else if(s.hookTarget()>=0)text("RIGHT CLICK   GRAPPLE",x,y+116,24,0xe2b7ff,.5f);

@@ -103,6 +103,7 @@ struct MapProgram {
     void takeBadge(float time);
     void takePen(float time);
     void placePen();
+    void placeBadge();
     struct Ritual {
         size_t defensePC=0,spawnPC=0,outcomePC=0;
         float started=0,defenseAt=0,spawnAt=0,outcomeAt=0,endDuration=0;

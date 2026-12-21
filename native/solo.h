@@ -49,7 +49,8 @@ struct Solo {
     bool nearKey() const;
     bool nearPen() const;
     bool nearBadge() const;
-    bool hasBadge=false;
+    bool hasBadge=false,badgePlaced=false;
+    bool facingTable(Vec trigger) const;
     bool atMagicianTable() const;
     bool hasPen=false,penPlaced=false,hasWorm=false;
     bool inRitualRoom() const;

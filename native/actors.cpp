@@ -66,7 +66,7 @@ void main(){
         float z=kind==9?v.x*1.02-10.1:v.x*1.005-.501;
         gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,z,v.x);
     } else {
-        if(kind==23) {
+        if(kind==23 || kind==29 || kind==30) {
             v=pose(position,0);
             surfaceNormal=spin(meshNormal.xyz*2.-1.,0);
         } else if(kind==5 || kind==8 || kind==12 || kind==13 || kind==20 || kind==21 || kind==26 || kind==27)
@@ -157,7 +157,7 @@ void main(){
         color=vec4(albedo.rgb*(.68+.65*diffuse+fire)+spec*.22+glow*vec3(1.,.49,.18)*(1.+flinch),1.);
         return;
     }
-    if(kind==26) {
+    if(kind==26 || kind==29) {
         // The badge face has engraved normals and no diffuse map.
         vec2 xy=albedo.rg*2.-1.;
         vec3 a=dFdx(pos),b=dFdy(pos);
@@ -171,8 +171,8 @@ void main(){
         color=vec4(vec3(.28+.55*light+shine)+fire+flinch*vec3(.29,.15,.04)*(.25+rim),1.);
         return;
     }
-    if(kind==27)albedo.rgb*=sqrt(vec3(.039546,.033865,.03068));
-    if(kind==20 || kind==23 || kind==27) {
+    if(kind==27 || kind==30)albedo.rgb*=sqrt(vec3(.039546,.033865,.03068));
+    if(kind==20 || kind==23 || kind==27 || kind==30) {
         color=vec4(albedo.rgb*(.85+.65*diffuse+fire)+spec*.36+flinch*vec3(.46,.24,.05)*(.25+rim),1.);
         return;
     }
@@ -324,7 +324,7 @@ struct Actors::Impl {
             int image=b.m->images[i];
             int part=kind==10 && (i==0 || i==6 || i==7)?11:kind==12 && i==1?13:kind;
             if(&b==&victim && i==7)part=25;
-            if(&b==&badge && i==1)part=27;
+            if(&b==&badge && i==1)part=kind+1;
             if(surfaces) {
                 if(kind==18)part=surfaces[i].mask>=0?14:surfaces[i].occlusion>=0?18:15;
                 else part=i==8?16:i==0 || i==7 || i==10?15:14;
@@ -543,14 +543,23 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
                 r.draw(r.badge,26);r.value("flinch",0);
             }
         }
-        auto& circle=s.map.ritualCircle;
-        if(hypot(circle.pos[0]-c.eye[0],circle.pos[1]-c.eye[1])<1600) {
+        auto drawCircle=[&](const World::Placement& circle,bool lit) {
+            if(hypot(circle.pos[0]-c.eye[0],circle.pos[1]-c.eye[1])>=1600)return;
             glUniform3fv(r.loc("origin"),1,circle.pos.data());
             r.value("yaw",circle.yaw);r.value("flinch",lit?1:0);
             glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,lit?GL_ONE:GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);r.draw(r.circle,21);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
             r.value("flinch",0);
+        };
+        drawCircle(s.map.detectiveCircle,false);
+        if(s.badgePlaced && hypot(s.map.detectiveAnchor[0]-c.eye[0],s.map.detectiveAnchor[1]-c.eye[1])<1600) {
+            auto frame=assets.ritualFrame(s.map,{},s.elapsed);
+            glUniform3fv(r.loc("origin"),1,s.map.detectiveAnchor.data());
+            r.value("yaw",s.map.detectiveCircle.yaw);
+            r.palette(frame.pen,1);r.draw(r.badge,29);
         }
+        auto& circle=s.map.ritualCircle;
+        drawCircle(circle,lit);
         if((lit || rite.relic || s.penPlaced) && hypot(circle.pos[0]-c.eye[0],circle.pos[1]-c.eye[1])<1600) {
             auto frame=assets.ritualFrame(s.map,rite,s.elapsed);
             auto& anchor=s.map.ritualAnchor;
