@@ -1,6 +1,7 @@
 #include "zone.h"
 #include <algorithm>
 #include <cstring>
+#include <cmath>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
@@ -170,6 +171,7 @@ enum class Op {
     IW_EvalLevelFieldVariable,JumpOnTrue,EvalArrayRef,Jump,
     IW_EvalSelfFieldVarRef,SingleEndOn,GetShort,Return,
     GetUndefined,GetResolveFunction,NotEqual,
+    GetInteger,GetFloat,GetSelf,IW_EvalSelfFieldVar,Minus,Plus,LessThanOrEqualTo,GreaterThan,GetHash32,IW_Notify,
 };
 Op decode(uint16_t op) {
     switch(op) {
@@ -323,6 +325,58 @@ Op decode(uint16_t op) {
         return Op::JumpOnFalse;
     case 0x21b: case 0x8e2: case 0xa77: case 0xf4d:
         return Op::GetString;
+    case 0xc60: case 0x1e33: case 0x1e92:
+        return Op::IW_GetLevel;
+    case 0xc6: case 0xb9d: case 0x1d98: case 0x1ed9:
+        return Op::ScriptMethodCall;
+    case 0x219: case 0x64b: case 0x71e: case 0x1272: case 0x14b8:
+        return Op::GetFloat;
+    case 0x70e: case 0x854: case 0xa9e: case 0xaf3: case 0xb2a: case 0xf5e: case 0x1895: case 0x1ac5: case 0x1f84:
+        return Op::IW_EvalSelfFieldVarRef;
+    case 0x692: case 0x1111: case 0x12da: case 0x14ad: case 0x19dc: case 0x1d8a: case 0x1e8d:
+        return Op::SetVariableField;
+    case 0x3e0: case 0x9b3: case 0x12c1: case 0x173b: case 0x17fd: case 0x1932:
+        return Op::JumpOnFalse;
+    case 0x184d: case 0x1f45:
+        return Op::Jump;
+    case 0xfe0: case 0x15ee: case 0x16a3: case 0x1c77:
+        return Op::GetSelf;
+    case 0xa97: case 0x1879:
+        return Op::ScriptMethodThreadCall;
+    case 0x1210: case 0x1260:
+        return Op::SafeCreateLocalVariables;
+    case 0x273: case 0x4e5: case 0x64a: case 0x74e: case 0x885: case 0xf27: case 0xf62: case 0xf75: case 0x1664:
+        return Op::IW_EvalSelfFieldVar;
+    case 0x139f: case 0x187c: case 0x1949:
+        return Op::EvalLocalVariableCached;
+    case 0x764: case 0x129d:
+        return Op::Minus;
+    case 0x1381: case 0x1464:
+        return Op::LessThanOrEqualTo;
+    case 0x1579:
+        return Op::GetHash32;
+    case 0x16a8:
+        return Op::IW_Notify;
+    case 0xa15: case 0x1fb3:
+        return Op::Plus;
+    case 0xa71: case 0xedd: case 0x1f8e:
+        return Op::GreaterThan;
+    case 0x12e2: case 0xcef:
+        return Op::SafeCreateLocalVariables;
+    case 0xf7d:
+        return Op::IW_GetLevel;
+    case 0x9c2: case 0x6a5: case 0x207: case 0x1ead: case 0x931: case 0x517:
+        return Op::ScriptMethodCall;
+    case 0xfe2:
+        return Op::DecTop;
+    case 0x1a50: case 0x4cd:
+        return Op::EvalLocalVariableRefCached;
+    case 0xc0b:
+        return Op::SetVariableField;
+    case 0x1da7: case 0x1ed: case 0x4ef: case 0xb0: case 0x57:
+        return Op::EvalLocalVariableCached;
+    case 0x1a19:
+        return Op::GetInteger;
     default:throw runtime_error("Unimplemented GSC opcode "+to_string(op));
     }
 }
@@ -359,7 +413,7 @@ struct Machine {
     struct Entity {unsigned index;};
     enum class Array {Entities,ByName};
     struct Function {unsigned symbol,space;};
-    using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function>;
+    using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function,float>;
     span<const string> districts;
     map<string,Entity> named;
     unsigned districtArray=0;
@@ -394,13 +448,16 @@ struct Machine {
             for(auto& value:locals)saved.locals.push_back(get<string>(value));
             out.waits.at(self).frames.push_back(std::move(saved));
         };
+        const bool player=self=="@solo";
+        auto number=[](const Value& v){return holds_alternative<float>(v)?get<float>(v):float(get<int>(v));};
+        const auto startCount=out.instructions;
         unsigned frame=0;
         bool level=false;
         string endOn;
         unsigned ref=0;
         auto aligned=[&](size_t n){pc=(pc+n-1)&~(n-1);};
         while(pc+2<=stop) {
-            check(++out.instructions<=8192 && stack.size()<=12,"GSC startup budget exceeded");
+            check(++out.instructions-startCount<=8192 && stack.size()<=12,"GSC startup budget exceeded");
             auto site=pc;auto op=decode(h(pc));pc+=2;
             switch(op) {
             case Op::CheckClearParams:check(stack.empty(),"Unexpected arguments");break;
@@ -416,6 +473,41 @@ struct Machine {
                 check(frame<2 && stack.empty(),"Invalid call nesting");++frame;break;
             case Op::GetByte:stack.emplace_back(field<uint8_t>(b,pc));pc+=2;break;
             case Op::GetShort:stack.emplace_back(int(h(pc)));pc+=2;break;
+            case Op::GetFloat:{
+                aligned(4);
+                float value=field<float>(b,pc);pc+=4;
+                check(isfinite(value),"Invalid script number");
+                stack.emplace_back(value);break;
+            }
+            case Op::GetSelf:
+                check(player,"Unexpected player reference");
+                // Stop before the two background threads. The simulation
+                // schedules round and drain events for this player.
+                if(symbol==0xeaa5b495 && frame==1 && stack.empty())return;
+                stack.emplace_back(self);break;
+            case Op::GetInteger:
+            case Op::GetHash32:
+                aligned(4);stack.emplace_back(int(u(pc)));pc+=4;break;
+            case Op::IW_Notify:
+                check(player && frame==1 && stack.size()==2 && get<string>(pop())==self &&
+                      unsigned(get<int>(pop()))==0xf0078f48,"Unknown Beast event");
+                out.manaEmpty=true;--frame;break;
+            case Op::IW_EvalSelfFieldVar:
+                aligned(4);check(player,"Unknown player");
+                if(u(pc)==0x5e82a563)stack.emplace_back(out.beastCharges);
+                else if(u(pc)==0x39f3c137)stack.emplace_back(out.mana);
+                else throw runtime_error("Unsupported player read");
+                pc+=4;break;
+            case Op::Minus:case Op::Plus:case Op::GreaterThan:case Op::LessThanOrEqualTo:{
+                auto rhs=pop(),lhs=pop();
+                float a=number(lhs),b=number(rhs);
+                if(op==Op::GreaterThan)stack.emplace_back(int(a>b));
+                else if(op==Op::LessThanOrEqualTo)stack.emplace_back(int(a<=b));
+                else if(holds_alternative<int>(rhs) && holds_alternative<int>(lhs))
+                    stack.emplace_back(int(op==Op::Plus?a+b:a-b));
+                else stack.emplace_back(op==Op::Plus?a+b:a-b);
+                break;
+            }
             case Op::GetUndefined:stack.emplace_back(monostate{});break;
             case Op::NotEqual:{
                 auto rhs=get<string>(pop());
@@ -458,7 +550,11 @@ struct Machine {
                 case Ref::Element:named[key]=get<Entity>(value);break;
                 case Ref::Self:
                     check(!self.empty(),"Missing district receiver");
-                    out.districtFields[self][ref]=get<int>(value);break;
+                    if(!player)out.districtFields[self][ref]=get<int>(value);
+                    else if(ref==0x5e82a563)out.beastCharges=get<int>(value);
+                    else if(ref==0x39f3c137)out.mana=number(value);
+                    else throw runtime_error("Unsupported player write");
+                    break;
                 case Ref::Level:
                     if(holds_alternative<Array>(value))districtArray=ref;
                     else fields[ref]=get<int>(value);
@@ -511,6 +607,11 @@ struct Machine {
             case Op::ScriptFunctionCall:{
                 auto f=calls.at(site);
                 string receiver;
+                bool quest=self=="@key";
+                if(quest && op==Op::ScriptMethodCall && !level) {
+                    receiver=get<string>(pop());
+                    check(receiver=="quest_key_pickup","Unknown quest receiver");
+                }
                 if(op==Op::ScriptMethodThreadCall && !level)receiver=districts[get<Entity>(pop()).index];
                 ++pc;aligned(8);
                 check(frame && stack.size()==f.arity && pc+8<=stop && u(pc)==f.symbol,
@@ -520,7 +621,29 @@ struct Machine {
                 auto str=[&](int i){return get<string>(stack.at(i));};
                 auto num=[&](int i){return get<int>(stack.at(i));};
                 Value result=0;
-                if(f.space==0x52bfb19e && f.symbol==0xaa966a7e && f.type==2) {
+                if(quest) {
+                    if(level && f.space==0xad23e503 && f.symbol==0x1ab5ebec) {
+                        check(str(0)=="initial_blackscreen_passed","Unknown quest startup signal");
+                    } else if(f.space==0x1f61c67f && f.symbol==0x6ada35ba) {
+                        check(str(0)=="quest_key_pickup" && str(1)=="targetname","Unknown quest entity");
+                        result=str(0);
+                    } else if(f.space==0x1f61c67f && f.symbol==0x1e9a18ce) {
+                        check(out.keyVisible && str(0)=="quest_key_pickup","Invalid key registration");
+                    } else {
+                        check(!receiver.empty(),"Missing key receiver");
+                        if(f.space==0x1f61c67f && f.symbol==0x8c8e79fe)out.keyVisible=false;
+                        else if(f.space==0x1f61c67f && f.symbol==0x48f26766)out.keyVisible=true;
+                        else if(f.space==0x1f61c67f && f.symbol==0x4f87e1b9)check(num(0)==-1,"Unexpected key mask");
+                        else if(f.space==0x71e9cb84 && f.symbol==0x74d6b22f && str(0)=="item_glow_fx")
+                            out.keyGlow=num(1)!=0;
+                        else if(f.space==0x1fb6a2e5 && f.symbol==0x43718187)out.keyAnimation=str(0);
+                        else throw runtime_error("Unsupported quest key method");
+                    }
+                } else if(player && level && f.space==0xad23e503 && f.type==4 && f.arity==1) {
+                    check((f.symbol==0x1ab5ebec && str(0)=="initial_players_connected") ||
+                          (f.symbol==0x7922262b && str(0)=="solo_game"),"Unknown solo flag");
+                    result=1;
+                } else if(f.space==0x52bfb19e && f.symbol==0xaa966a7e && f.type==2) {
                     out.settings[str(0)]=num(1);
                 } else if(f.space==0x22646992 && f.type==2) {
                     auto& pickup=out.pickups[str(0)];
@@ -622,9 +745,36 @@ MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts) {
         check(p.callback && p.model.starts_with("p7_zm_power_up_") && !p.label.empty() &&
               p.duration>=0 && p.duration<600,"Invalid power-up registration");
     }
+    out.beastCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/_zm_altbody_beast.gsc").bytecode));
+    Machine beast(*out.beastCode,out,out.serverFields);
+    beast.run(0xeaa5b495,0,{},"@solo");
+    check(out.mana==1 && out.beastCharges==3,"Unexpected solo Beast setup");
+    out.questCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_quest.gsc").bytecode));
+    Machine quest(*out.questCode,out,out.serverFields);
+    quest.run(0x8ac925ef,0,{},"@key");
     check(out.revivePrice>0 && out.revivePrice<10000,"Invalid perk price");
     check(out.initialized && out.waits.size()==3,"Incomplete map setup");
     return out;
+}
+
+void MapProgram::revealKey() {
+    check(questCode && !keyVisible,"Invalid Summoning Key event");
+    Machine vm(*questCode,*this,serverFields);
+    vm.run(0x849636ef,0,{},"@key");
+    check(keyVisible && keyGlow && keyAnimation=="p7_fxanim_zm_zod_summoning_key_idle_anim",
+          "Incomplete Summoning Key setup");
+}
+
+void MapProgram::changeCharges(int delta) {
+    check(beastCode && (delta==1 || (delta==-1 && beastCharges>0)),"Invalid Beast charge change");
+    Machine vm(*beastCode,*this,serverFields);
+    vm.run(delta>0?0x20873276:0xcf361e94,0,{abs(delta)},"@solo");
+}
+void MapProgram::changeMana(float delta) {
+    check(beastCode && isfinite(delta) && abs(delta)<=1,"Invalid Beast mana change");
+    if(delta>0)manaEmpty=false;
+    Machine vm(*beastCode,*this,serverFields);
+    vm.run(delta>0?0xd60ab790:0xbd84f46,0,{abs(delta)},"@solo");
 }
 
 void MapProgram::resumeDistricts(const set<string>& flags) {

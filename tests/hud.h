@@ -120,9 +120,17 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             text(to_string(s.points),142,height-58,35,gold);
             quad(122,height-43,130,7,0x201a1b,.8f);
             quad(122,height-43,1.3f*s.health,7,s.health<40?red:cream,1);
-            text(s.burst?"RK5":"BLOODHOUND",width-40,height-91,19,gold,1);
-            text(to_string(s.mag),width-107,height-33,61,s.mag<=2?red:cream,1);
-            text("/  "+to_string(s.reserve),width-40,height-35,27,cream,1);
+            if(s.beast) {
+                text("BEAST   "+to_string(int(ceil(s.scripts.mana*s.beastTime))),width-40,height-76,29,0xe2b7ff,1);
+                quad(width-240,height-60,200,7,0x211628,1);
+                quad(width-240,height-60,200*s.scripts.mana,7,0xc286ff,1);
+                text("E   RETURN",width-40,height-25,19,cream,1);
+            } else {
+                text(s.burst?"RK5":"BLOODHOUND",width-40,height-91,19,gold,1);
+                text(to_string(s.mag),width-107,height-33,61,s.mag<=2?red:cream,1);
+                text("/  "+to_string(s.reserve),width-40,height-35,27,cream,1);
+            }
+            if(s.hasKey)text("SUMMONING KEY",122,height-153,18,gold,0);
 
             if(s.announcement>0 || s.nextRound>0)
                 text(s.nextRound>0?"ROUND CLEAR":"ROUND  "+to_string(s.round),x,85,35,cream,.5f,
@@ -132,13 +140,17 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.instaKill>0)text("INSTA-KILL    "+to_string(int(ceil(s.instaKill))),x,height-38,22,gold,.5f);
             if(s.quickRevive)text("QUICK REVIVE",122,height-128,18,0x83dcff,0);
             if(s.recovery>0)text("REVIVING   "+to_string(int(ceil(s.recovery))),x,y+116,24,cream,.5f);
-            else if(auto door=s.atGate())text("E   OPEN GATE  /  "+to_string(door->cost),x,y+116,24,gold,.5f);
+            else if(s.nearKey())text(s.beast?"V   SMASH CRATE":"E   TAKE SUMMONING KEY",x,y+116,24,gold,.5f);
+            else if(s.basin()>=0)text("E   BECOME THE BEAST   /   "+to_string(s.scripts.beastCharges),x,y+116,24,0xe2b7ff,.5f);
+            else if(!s.beast) {
+            if(auto door=s.atGate())text("E   OPEN GATE  /  "+to_string(door->cost),x,y+116,24,gold,.5f);
             else if(s.atRevive())text("E   QUICK REVIVE  /  "+to_string(s.scripts.revivePrice),x,y+116,24,gold,.5f);
             else if(s.atWall())text(s.ownsBurst?"E   RK5 AMMO  /  250":"E   BUY RK5  /  500",x,y+116,24,gold,.5f);
+            }
             if(s.reload>0) {
                 quad(x-48,y+72,96,4,0,.64f);
                 quad(x-48,y+72,96*(1-s.reload/1.65f),4,gold,1);
-            } else if(!s.mag && !s.reserve)
+            } else if(!s.beast && !s.mag && !s.reserve)
                 text(s.points>=500?"B   BUY AMMO  /  500":"V   MELEE",x,y+83,22,gold,.5f);
             float spread=7+6*s.pace+s.kick*80;
             if(!s.recovery && s.aim<.9f)for(float sign:{-1.f,1.f}){

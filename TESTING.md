@@ -24,7 +24,7 @@ The test scans the top level of the supplied folder. Keep the shared XPAKs and t
 
 The world loader currently supports the observed Steam build 24784313 version of `zm_zod.ff`. It checks the header, array sizes and bounds before drawing. Other revisions may fail these checks. Keep the complete local Zombies zone folder available, including shared packages.
 
-On Linux or WSLg, install the SDL2, SDL2_mixer, FreeType and libpng development packages and pkg-config. The first run compiles the viewer. The source folder must include `zm_zod.ff`, `zm_zod_patch.ff`, `zm_patch.ff`, `core_common.ff`, `zm_common.ff`, `en_core_ui.ff`, the corresponding map and core packages, shared streams and `snd/all/zm_common.all.sabl`. The staged Android folder also works for the viewer. Use the complete installation for `tests/pc.sh`.
+On Linux or WSLg, install the SDL2, SDL2_mixer, FreeType and libpng development packages and pkg-config. The first run compiles the viewer. The source folder must include `zm_zod.ff`, `zm_zod_patch.ff`, `zm_patch.ff`, `core_common.ff`, `zm_common.ff`, `en_core_ui.ff`, the corresponding map and core packages, shared streams, `snd/all/zm_common.all.sabl` and `snd/all/zm_zod.all.sabl`. The staged Android folder also works for the viewer. Use the complete installation for `tests/pc.sh`.
 
 ```bash
 zone="/path/to/Call of Duty Black Ops III/zone"
@@ -37,6 +37,8 @@ Click or press Enter to start. Use WASD and the mouse, hold left Shift to sprint
 | --- | --- |
 | Fire, aim, reload | Left click, hold right click, R |
 | Melee | V |
+| Transform at a basin, return to your body or take the revealed Summoning Key | E |
+| Beast melee or electric attack | V or left click. Only melee breaks the chained truck crate |
 | Buy Quick Revive | Turn right into the gap past the truck in the starting alley. Face the machine and press E with 500 points |
 | Open a gate | Face the gate and press E when you have the displayed points |
 | Choose a practice start | Left or right arrow before starting or after death |
@@ -51,7 +53,7 @@ Rounds continue while you survive. The default alley start uses paid gates. Junc
 The local navigation grid and shadow atlas follow the player. Some obstacles still lack collision. A guard prevents movement over gaps with no supporting surface within 90 units below the player, which can also block intentional drops.
 
 ```bash
-# Test combat, earned drops, two gate purchases, the Canals route and five practice starts
+# Test the Summoning Key, combat, earned drops, two gate purchases, the Canals route and five practice starts
 SDL_AUDIODRIVER=dummy bash tests/viewer.sh "$zone" --solo-test
 
 # Test four starts, jumps, landings, 16 walking routes and the truck approach without a display
@@ -63,6 +65,8 @@ bash tests/viewer.sh "$zone" --smoke
 # Six local PNG captures with Mesa software rendering
 bash tests/viewer.sh "$zone" ../build/bo3z/linux/zod
 ```
+
+The solo test walks to the first basin, pauses during the transformation, tries a ranged attack on the crate and breaks it with melee. It checks the return position and the spent basin, walks back to the truck, takes the key and checks restart. The CPU test waits for the automatic return after 1,500 simulation ticks.
 
 The solo test earns more than 2,000 points from combat, pauses with a drop on the ground, resumes and walks into it. Its type varies with the shuffle. Separate tests exercise each callback, including the two reserve ammo pools, doubled melee and Nuke points, effect expiry and restart. The model captures and combined HUD check use explicitly placed drops.
 
@@ -95,7 +99,7 @@ Use Python 3.9 or later with an English Steam installation of the supported buil
 python -B prepare.py "D:\SteamLibrary\steamapps\common\Call of Duty Black Ops III\zone" "..\build\bo3z\BO3Z-Zone"
 ```
 
-The script reads the map and shared XPAK indices, copies the required compressed streams into smaller archives and copies six fastfiles, two index packages and the Zombies sound bank. Textures, meshes and audio retain their original encoding. For older folders, check that both `zm_zod_patch.ff` and `zm_patch.ff` are present. Copy either missing file from the same Steam installation. Keep the entire folder private.
+The script reads the map and shared XPAK indices, copies the required compressed streams into smaller archives and copies six fastfiles, two index packages and both Zombies sound banks. Textures, meshes and audio retain their original encoding. For older folders, check that both `zm_zod_patch.ff` and `zm_patch.ff` are present. Copy any missing files from the same Steam installation, including `snd/all/zm_zod.all.sabl`. Put the sound bank directly beside `zm_common.all.sabl` in the prepared folder. Keep the entire folder private.
 
 On first launch, select the prepared directory in Android's folder picker. The app remembers the read permission. A complete local Steam `zone` directory with seekable files also works as input. Loading and menu text use the Android UI while the scene opens. The match renders at 1280 × 720. The single-screen layout targets the upper display.
 
@@ -106,7 +110,7 @@ On first launch, select the prepared directory in Android's folder picker. The a
 | Left stick click, A | Sprint, jump |
 | LT, RT | Aim, fire |
 | D-pad left or right | Choose a start before playing or after death |
-| X | Reload, buy Quick Revive, use the RK5 wall or open a gate |
+| X | Interact with the basin, exit Beast Mode, take the key, reload, buy a perk or weapon, or open a gate |
 | RB, Y | Interact, switch owned weapons |
 | B or right stick click | Melee |
 | LB or D-pad up | Refill reserve ammo for 500 points |
@@ -126,6 +130,6 @@ The desktop test uses a surfaceless GLES context and reads pixels back from Mesa
 
 ## Android emulator smoke test
 
-Use a disposable x86_64 Android emulator on the PC. The latest test used API 33, host graphics and a prepared folder in Documents. Confirm that the folder choice persists on relaunch. Start solo, fire once, reload and verify 8 rounds loaded and 31 in reserve. Pause, resume, move, wait for game over and restart. Verify that health returns to 100 and ammo to 8/32. Check the BO3Z log for 27 successful SoundPool loads. A silent emulator can verify loading only. In a new solo run, walk to Quick Revive, press X and check that the score falls to zero. Let zombies down the player, watch the ring and verify that shooting is possible again at 100 HP. The next down without another purchase should end the match.
+Use a disposable x86_64 Android emulator on the PC. The latest test used API 33, host graphics and a prepared folder in Documents. Confirm that the folder choice persists on relaunch. Start solo, fire once, reload and verify 8 rounds loaded and 31 in reserve. Pause, resume, move, wait for game over and restart. Verify that health returns to 100 and ammo to 8/32. Check the BO3Z log for 31 successful SoundPool loads. A silent emulator can verify loading only. On a fresh match, walk to the basin on the left, use X, approach the chained crate on the truck, press B, then X to return. Walk back and press X at the key. Confirm the HUD shows the key and restarting clears it. In a new solo run, walk to Quick Revive, press X and check that the score falls to zero. Let zombies down the player, watch the ring and verify that shooting is possible again at 100 HP. The next down without another purchase should end the match.
 
 `probe.py` is a separate device utility. Leave it out of PC-only sessions. The automated PC tests always supply a host probe.

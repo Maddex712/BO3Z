@@ -55,16 +55,17 @@ void global(Pose& p,const vector<Joint>& rig){
 // This build stores full quaternion keys as four binary16 components.
 Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& names,
                 string name,size_t start,size_t delta,const Pose* rest=nullptr) {
-    bool burst=rig.size()==125;
-    check(rig.size()==(rest?(burst?125:126):105) && start>=240 && start+name.size()<b.size() && string_view((char*)b.data()+start,name.size())==name,
+    bool burst=rig.size()==125,beast=rest && (rig.size()==107 || rig.size()==75);
+    bool key=rest && rig.size()==41;
+    check((key || beast || rig.size()==(rest?(burst?125:126):105)) && start>=240 && start+name.size()<b.size() && string_view((char*)b.data()+start,name.size())==name,
           "Unsupported animation revision");
     auto u16=[&](size_t p){return read<uint16_t>(b,p);};
     auto u32=[&](size_t p){return read<uint32_t>(b,p);};
     auto n=read<array<uint16_t,10>>(b,start-200);
     auto last=u16(start-216);
     int channels=n[9];
-    check(n[1]==0 && n[3]==0 && channels==(rest?(burst?117:121):108) && n[0]+n[2]+n[4]==channels &&
-          n[5]+n[6]+n[7]+n[8]==channels && last && last<256,"Unsupported XAnim tracks");
+    check(n[1]==0 && n[3]==0 && (key?channels==1:beast?(channels>=75 && channels<=194):channels==(rest?(burst?117:121):108)) && n[0]+n[2]+n[4]==channels &&
+          n[5]+n[6]+n[7]+n[8]==channels && last && last<512,"Unsupported XAnim tracks");
     size_t ids=start+name.size()+1;
     vector<int> mapped(channels,-1);
     array<bool,126> hasTrack{};
@@ -111,16 +112,20 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     };
     auto interpolate=[&](auto evaluate) {
         unsigned count=u16(counts)+1;counts+=2;
-        check(count>=2 && count<=last+1u && b.at(keys)==0 && b.at(keys+count-1)==last,
+        // Long clips interleave 16-bit frame numbers with the key
+        // counts. The byte stream still stores translation bone indices.
+        auto frame=[&](unsigned k)->unsigned{return last<256?b.at(keys+k):u16(counts+2*k);};
+        check(count>=2 && count<=last+1u && frame(0)==0 && frame(count-1)==last,
               "Unsupported XAnim timeline");
         unsigned k=0;
         for(unsigned f=0;f<=last;f++){
-            while(k+2<count && b.at(keys+k+1)<f)++k;
-            float a=b.at(keys+k),z=b.at(keys+k+1);
+            while(k+2<count && frame(k+1)<f)++k;
+            float a=frame(k),z=frame(k+1);
             check(z>a,"Invalid XAnim frame order");
             evaluate(clip.frames[f],k,(f-a)/(z-a));
         }
-        keys+=count;
+        if(last<256)keys+=count;
+        else counts+=2*count;
         return count;
     };
     for(int i=0;i<channels;++i) {
@@ -224,6 +229,21 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
     burstReload=triton("reload",0x19b06fcc);
     burstEmpty=triton("reload_empty",0x19b0bb0d);
     melee=triton("gunbutt_swipe",0x19b0426b);
+    for(int i=0;i<2;++i) {
+        auto& m=world.beastRig[i];
+        auto clip=[&](string suffix,size_t at,size_t extra=0) {
+            return decodeClip(m.rig,world.beastRig[0].tracks,m.names,"vm_zod_tentacles_"+suffix,
+                              at-0x5416700,extra,&m.bind);
+        };
+        beastIdle[i]=i?clip("left_idle",0x55ce22e,32):clip("right_idle",0x5422305);
+        beastStrike[i]=clip("lunge_out",0x54709e6);
+        beastRaise[i]=clip("raise",0x547dc94);
+        beastRun[i]=clip("sprint_loop",0x54aec08);
+        if(i)beastShock=clip("left_shock_out",0x55f9c99);
+    }
+    auto& key=world.keyRig;
+    keyIdle=decodeClip(key.rig,key.tracks,key.names,"p7_fxanim_zm_zod_summoning_key_idle_anim",
+                       0x6e96eac-0x6e96d00,36,&key.bind);
     auto take=[&](string suffix){hud[suffix]=inlineImage("uie_t7_zm_hud_"+suffix,b);};
     for(int i=1;i<=5;i++)take("rnd_mrk"+to_string(i)+"def");
     for(int i=0;i<=9;i++)take("rnd_nmbr"+to_string(i));
@@ -251,7 +271,7 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
 
 // SoundPool and SDL_mixer both accept a bounded FLAC slice. Reject other
 // bank layouts and leave unmapped events silent.
-vector<Sample> samples(int fd) {
+vector<Sample> samples(int fd,int levelFd) {
     struct stat s{};
     check(fstat(fd,&s)==0 && s.st_size>2048,"Invalid Zombies sound bank");
     auto block=[&](uint64_t offset,size_t n) {
@@ -275,7 +295,7 @@ vector<Sample> samples(int fd) {
         check(actual.find(label)!=string::npos && offset<table && length<=table-offset &&
               length>42 && length<8*1024*1024 && block(offset,4)==Bytes{'f','L','a','C'},
               "Unexpected Zombies sound entry");
-        result.push_back({actual,offset,length});
+        result.push_back({actual,offset,length,fd==levelFd});
     };
     // Indices match Cue. The revolver uses the shared pistol report tail.
     add(2551,"wpn_pistol_decay_ext");
@@ -306,6 +326,16 @@ vector<Sample> samples(int fd) {
     add(3232,"instakill\\instakill_00");
     add(3234,"maxammo\\max_ammo_00");
     add(3235,"nuke\\nuke_flash");
+    fd=levelFd;
+    check(fstat(fd,&s)==0 && s.st_size>2048,"Missing Shadows of Evil sound bank");
+    header=block(0,64);
+    count=read<unsigned>(header,20);table=read<uint64_t>(header,40);
+    check(read<unsigned>(header,0)==0x23585532 && read<unsigned>(header,4)==15 &&
+          read<unsigned>(header,8)==36 && count==996,"Unsupported zm_zod sound bank");
+    add(619,"beastmode\\1straise.");
+    add(626,"crate_small_break.");
+    add(627,"shock_charge.");
+    add(660,"beastmode_melee_00.");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

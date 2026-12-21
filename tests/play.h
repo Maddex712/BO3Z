@@ -21,10 +21,10 @@ struct Match {
         if(!game.health)screen=Screen::dead;
     }
 };
-inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& actors,Hud& hud,int bank) {
+inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& actors,Hud& hud,int bank,int level) {
     auto& game=match.game;
     Sound sound(SDL_GetCurrentAudioDriver()!=nullptr ||
-                (getenv("SDL_AUDIODRIVER") && string_view(getenv("SDL_AUDIODRIVER"))=="dummy"),bank);
+                (getenv("SDL_AUDIODRIVER") && string_view(getenv("SDL_AUDIODRIVER"))=="dummy"),bank,level);
     auto check=[](bool valid,const char* why){if(!valid)throw runtime_error(why);};
     constexpr int w=1280,h=720;
     auto draw=[&](string name){
@@ -42,6 +42,53 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     auto title=draw("ready");
     match.start();
     auto spawn=draw("spawn");
+    auto approachQuest=[&](t7::Vec p,bool key) {
+        for(int tick=0;tick<240;++tick) {
+            auto eye=game.camera.eye;
+            float x=p[0]-eye[0],y=p[1]-eye[1];
+            game.camera.yaw=atan2(y,x);game.camera.pitch=atan2(p[2]-eye[2],hypot(x,y));
+            if(key?game.nearKey():game.basin()>=0)return;
+            match.update(1.f/60,{.forward=1});
+        }
+        throw runtime_error("Quest target unreachable");
+    };
+    auto nearest=*min_element(game.map.basins.begin(),game.map.basins.end(),[&](auto a,auto b){
+        auto eye=game.camera.eye;
+        return hypot(a[0]-eye[0],a[1]-eye[1])<hypot(b[0]-eye[0],b[1]-eye[1]);
+    });
+    nearest[2]+=39;
+    approachQuest(nearest,false);draw("basin");
+    auto human=game.player.feet();
+    match.update(1.f/60,{.interact=true});
+    check(game.beast && game.scripts.beastCharges==2,"Basin did not transform player");
+    for(int i=0;i<95;i++)match.update(1.f/60,{});
+    draw("beast");
+    match.pause();
+    float mana=game.scripts.mana;
+    for(int i=0;i<60;i++)match.update(1.f/60,{.interact=true});
+    check(game.beast && game.scripts.mana==mana,"Beast time advanced while paused");
+    match.start();
+    approachQuest(game.map.crateTrigger,true);
+    draw("crate");
+    match.update(1.f/60,{.fire=true});
+    for(int i=0;i<55;i++)match.update(1.f/60,{});
+    check(!game.crateBroken && game.mag==8,"Ranged shot broke melee lock or used ammunition");
+    match.update(1.f/60,{.melee=true});
+    check(game.crateBroken && !game.hasKey && !game.nearKey(),"Beast-only melee failed");
+    for(int i=0;i<10;i++)match.update(1.f/60,{});
+    draw("smash");
+    sound.play(game);
+    match.update(1.f/60,{.interact=true});
+    check(!game.beast && game.basin()<0 && game.player.feet()==human,"Incorrect Beast return");
+    approachQuest(game.map.keyPos,true);
+    draw("key");
+    match.update(1.f/60,{.interact=true});
+    cout<<"Quest pickup "<<game.hasKey<<" HP "<<game.health<<endl;
+    check(game.hasKey && !game.nearKey() && game.health>0,"Summoning Key pickup failed");
+    draw("key-taken");
+    match.start();
+    check(!game.hasKey && !game.crateBroken && game.scripts.beastCharges==3,"Quest state survived reset");
+    cout<<"PASS basin, Beast mana, melee lock, human return and Summoning Key"<<endl;
     check(spawn!=title,"Start screen did not clear");
     game.kick=.09f;
     check(draw("fire")!=spawn,"Missing fire animation");

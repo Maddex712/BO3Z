@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -172,6 +173,24 @@ int main(int argc,char** argv) try {
         if(name=="zm_zod") {
             auto w=t7::loadZod(Input(file).fd,catalog,info.images);
             w.program=t7::bootZod(Input(dir/"zm_zod_patch.ff").fd,Input(dir/"zm_patch.ff").fd,w.districts);
+            if(w.basins.size()!=15 || w.keyCrate.size()!=2 || w.program.keyVisible ||
+               w.program.beastCharges!=3 || w.program.mana!=1)throw runtime_error("Beast startup failed");
+            {
+                auto state=w.program;
+                state.changeCharges(1);
+                if(state.beastCharges!=3)throw runtime_error("Beast charge cap failed");
+                state.changeCharges(-1);
+                state.changeMana(-.5f);
+                if(state.beastCharges!=2 || state.mana!=.5f || state.manaEmpty)
+                    throw runtime_error("Beast player state mismatch");
+                state.changeMana(-.75f);
+                if(!state.manaEmpty || state.mana!=0)throw runtime_error("Missing empty mana notification");
+                state.changeMana(1);state.changeCharges(1);
+                state.revealKey();
+                if(!state.keyVisible || !state.keyGlow || state.keyAnimation.empty() ||
+                   state.beastCharges!=3 || state.mana!=1 || state.manaEmpty || w.program.keyVisible)
+                    throw runtime_error("Quest or mana state leaked across sessions");
+            }
             if(w.program.pickups.size()!=4 || w.program.pickups.at("insta_kill").duration!=30 ||
                w.program.pickups.at("double_points").duration!=30 || w.program.settings.at("zombie_powerup_drop_increment")!=2000 ||
                w.program.settings.at("zombie_powerup_drop_max_per_round")!=4)
@@ -240,7 +259,8 @@ int main(int argc,char** argv) try {
                 geometry.add(catalog.image(model.images.front()).rgba);
             }
             unsigned actorVertices=0;
-            for(auto m:{&w.revolver,&w.hands,&w.burst,&w.bodies[0],&w.bodies[1],&w.heads[0],&w.heads[1]}) {
+            for(auto m:{&w.revolver,&w.hands,&w.burst,&w.bodies[0],&w.bodies[1],&w.heads[0],&w.heads[1],
+                        &w.tentacles[0],&w.tentacles[1],&w.summoningKey}) {
                 if(m->vertices.empty() || m->skin.size()!=m->vertices.size() || m->counts.size()!=m->images.size())
                     throw runtime_error("Actor mesh regression");
                 geometry.add(m->indices);geometry.add(m->vertices);geometry.add(m->skin);
@@ -248,14 +268,16 @@ int main(int argc,char** argv) try {
             }
             if(w.entrances.size()!=4) throw runtime_error("Starting zone entries changed");
             t7::Retail assets(w,Input(dir/"zm_common.ff").fd,Input(dir/"en_core_ui.ff").fd);
-            auto sounds=t7::samples(Input(dir/"snd/all/zm_common.all.sabl").fd);
+            auto sounds=t7::samples(Input(dir/"snd/all/zm_common.all.sabl").fd,Input(dir/"snd/all/zm_zod.all.sabl").fd);
             if(w.program.revivePrice!=500 || assets.hud.size()!=23 || assets.font.empty() || sounds.size()!=size_t(t7::Cue::count))
                 throw runtime_error("Unexpected HUD or sound bank");
             geometry.add(assets.font);
             for(auto& [key,image]:assets.hud) geometry.add(image.rgba);
             size_t poses=0;
             for(auto clip:{&assets.walk,&assets.alternate,&assets.attack,&assets.death,&assets.idle,&assets.fire,&assets.reload,
-                           &assets.burstIdle,&assets.burstFire,&assets.burstReload,&assets.burstEmpty,&assets.melee}) {
+                           &assets.burstIdle,&assets.burstFire,&assets.burstReload,&assets.burstEmpty,&assets.melee,
+                           &assets.beastIdle[0],&assets.beastIdle[1],&assets.beastStrike[0],&assets.beastRaise[0],
+                           &assets.beastRun[0],&assets.beastShock,&assets.keyIdle}) {
                 if(clip->frames.size()<2 || !(clip->fps>0)) throw runtime_error("Missing XAnim frames");
                 poses+=clip->frames.size();
             }
@@ -313,6 +335,24 @@ int main(int argc,char** argv) try {
             take("insta_kill");
             game.reset();
             if(game.pickupId || game.instaKill || game.pickupMessage)throw runtime_error("Pickup survived restart");
+            if(assets.beastIdle[0].frames.size()!=358 || assets.beastIdle[1].frames.size()!=358 ||
+               assets.keyIdle.frames.size()!=61)throw runtime_error("Incorrect Beast animation length");
+            for(int i=0;i<160 && game.basin()<0;++i) {
+                auto eye=game.camera.eye;
+                auto closest=*min_element(w.basins.begin(),w.basins.end(),[&](auto a,auto b) {
+                    return hypot(a[0]-eye[0],a[1]-eye[1])<hypot(b[0]-eye[0],b[1]-eye[1]);
+                });
+                game.camera.yaw=atan2(closest[1]-eye[1],closest[0]-eye[0]);
+                game.advance(1.f/60,{.forward=1});
+            }
+            auto human=game.player.feet();
+            game.advance(1.f/60,{.interact=true});
+            if(!game.beast || game.scripts.beastCharges!=2)throw runtime_error("Basin activation failed");
+            for(int i=0;i<1498;++i)game.advance(1.f/60,{});
+            if(!game.beast || game.scripts.mana>.003f)throw runtime_error("Early Beast timeout");
+            game.advance(1.f/60,{});
+            if(game.beast || game.basin()>=0 || !game.scripts.manaEmpty || player.feet()!=human)
+                throw runtime_error("Automatic Beast return failed");
             if(w.brushes.size()<33000 || w.placed<58000) throw runtime_error("Placement or collision regression");
             cout<<"world="<<w.checkedSurfaces<<" static="<<w.fixedSurfaces
                 <<" triangles="<<w.fixedTriangles<<" spawns="<<w.spawns.size()

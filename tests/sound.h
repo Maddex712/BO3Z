@@ -8,7 +8,7 @@ class Sound {
     std::vector<std::unique_ptr<Mix_Chunk,decltype(&Mix_FreeChunk)>> clips;
     bool opened=false;
 public:
-    Sound(bool enable,int fd) {
+    Sound(bool enable,int fd,int level) {
         if(!enable)return;
         if(SDL_InitSubSystem(SDL_INIT_AUDIO) || Mix_OpenAudio(48000,AUDIO_S16SYS,2,1024)) {
             SDL_Log("Audio unavailable: %s",SDL_GetError());
@@ -16,11 +16,11 @@ public:
         }
         opened=true;
         int count=0;
-        for(auto& sample:t7::samples(fd)){
+        for(auto& sample:t7::samples(fd,level)){
             Mix_Chunk* clip=nullptr;
             if(sample.length){
                 t7::Bytes bytes(sample.length);
-                if(pread(fd,bytes.data(),bytes.size(),sample.offset)!=ssize_t(bytes.size()))
+                if(pread(sample.level?level:fd,bytes.data(),bytes.size(),sample.offset)!=ssize_t(bytes.size()))
                     throw std::runtime_error("Short bank read");
                 clip=Mix_LoadWAV_RW(SDL_RWFromConstMem(bytes.data(),bytes.size()),1);
                 if(!clip)throw std::runtime_error(Mix_GetError());

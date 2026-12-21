@@ -1,5 +1,14 @@
 # Progress log
 
+## 2026-12-20 • Beast Mode and the Summoning Key
+
+**The opening alley quest now works on desktop and in the PC Android emulator.** The player can transform at the basin, smash the chained crate on the truck, return to the starting spot and collect the Summoning Key. The Android gamepad run ended with 100 HP, two charges and 8/32 ammo.
+
+- Startup executes 2,076 instructions. The interpreter runs the initial player assignments in `_zm_altbody_beast.gsc` up to the first thread launch, four functions that spend or replenish mana and charges, and the key hide and reveal functions in `zm_zod_quest.gsc`. Native code schedules the 25-second timer, handles combat and return, and records the pickup. The rest of the quest and Beast threads are incomplete.
+- The loader finds 15 basins. Solo starts with three charges and restores one per round up to three. A spent basin stays inactive until the next round. Smashing the crate removes the crate and chains from drawing, collision and shadows. Restart restores both objects. The desktop start and restart frames matched pixel for pixel.
+- Support for long animation clips lets both Beast arms use their 358-frame idles. The renderer also plays the key's original idle animation. The key glow is approximate and arm poses can clip. The emulator loaded all 31 sound clips, including four from the map bank. Add `snd/all/zm_zod.all.sabl` beside the common bank in older prepared folders.
+- The desktop run tested pause, rejected an electric attack on the crate and completed the melee route. CPU tests exercised the automatic return after 1,500 ticks. ARM64 under QEMU matched desktop counts and sampled fingerprints. Testing remains PC-only. Grappling, switches and rituals are still missing.
+
 ## 2026-12-20 • Four collectible power-ups, round tallies and lighting
 
 **The desktop solo run earned its first drop in round three.** The player started with 500 points, reached 2,600 through 21 kills, paused, resumed and walked over the drop. Separate runs collected Nuke and Insta-Kill. The two-gate Canals route still passed using points from combat.

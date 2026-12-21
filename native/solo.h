@@ -40,6 +40,11 @@ struct Solo {
     int stock() const {return burst?120:64;}
     bool atWall() const;
     bool atRevive() const;
+    int basin() const;
+    bool nearKey() const;
+    bool beast=false,crateBroken=false,hasKey=false;
+    float transformed=0,shock=0;
+    static constexpr float beastTime=25;
     bool quickRevive=false;
     int revivesUsed=0;
     static constexpr float recoveryTime=5;
@@ -68,6 +73,12 @@ private:
     void score(int base);
     void dropAt(Vec p);
     void updatePickups();
+    Vec humanFeet{};
+    Camera humanView{};
+    unsigned manaTicks=0;
+    std::set<int> usedBasins;
+    void endBeast();
+    bool beastInput(Input& input);
     void collect(const std::string& type);
     struct Cell { Vec p; std::vector<int> edges; int next=-1; };
     struct Search {

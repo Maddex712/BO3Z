@@ -187,12 +187,13 @@ int main(int argc,char** argv) try {
     Match match(walker,world,assets);
     t7::Actors actors(world,catalog,assets);
     Hud hud(assets,actors);
-    File bank((fs::exists(zone/"zm_common.all.sabl")?zone:zone/"snd/all")/"zm_common.all.sabl");
+    auto banks=fs::exists(zone/"zm_common.all.sabl")?zone:zone/"snd/all";
+    File bank(banks/"zm_common.all.sabl"),levelBank(banks/"zm_zod.all.sabl");
     if(soloTestMode) {
-        soloTest(display,scene,match,actors,hud,bank.fd);
+        soloTest(display,scene,match,actors,hud,bank.fd,levelBank.fd);
         match.game.reset();match.screen=Screen::ready;
     }
-    Sound sound(!soloTestMode,bank.fd);
+    Sound sound(!soloTestMode,bank.fd,levelBank.fd);
     bool textured=true,fly=false,jump=false;
     auto& game=match.game;
     auto mouse=[&] {

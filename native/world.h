@@ -63,7 +63,7 @@ struct World {
     std::vector<Gate> gates;
     std::vector<Light> lights;
     std::vector<Joint> rig;
-    ViewModel bloodhound,rk5;
+    ViewModel bloodhound,rk5,keyRig;
     std::vector<WorldVertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<Surface> surfaces;
@@ -72,7 +72,12 @@ struct World {
     std::vector<Vec> entrances;
     std::array<Model,2> bodies,heads;
     Model revolver,hands;
-    Model burst,gate;
+    Model burst,gate,summoningKey;
+    std::array<Model,2> tentacles;
+    std::array<ViewModel,2> beastRig;
+    std::vector<Vec> basins;
+    Vec cratePos{},crateTrigger{},keyPos{};
+    std::set<unsigned> keyCrate;
     std::map<std::string,Model> powerModels;
     Vec wallBuy{};
     Vec revive{};

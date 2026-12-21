@@ -42,7 +42,7 @@ def stage(zone, dest):
     if dest.resolve().is_relative_to(zone.resolve()) or dest.exists():
         raise ValueError("Choose a new output directory outside the Steam installation")
     files = [zone / name for name in ("core_common.ff", "zm_zod.ff", "zm_common.ff",
-             "en_core_ui.ff", "snd/all/zm_common.all.sabl", "core_common.xpak", "zm_zod.xpak")]
+             "en_core_ui.ff", "snd/all/zm_common.all.sabl", "snd/all/zm_zod.all.sabl", "core_common.xpak", "zm_zod.xpak")]
     for f in files:
         if not f.is_file():
             raise FileNotFoundError(f)

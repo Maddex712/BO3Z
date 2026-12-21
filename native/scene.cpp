@@ -227,7 +227,7 @@ struct Draw {
     Vec secondary;
     int layer;
     GLuint emission=0;
-    bool neon=false;
+    bool neon=false,keyCrate=false;
 };
 }
 
@@ -236,6 +236,7 @@ struct Scene::Impl {
     GLuint shader=0,vao=0,buffers[2]{};
     map<int,GLuint> images;
     vector<Draw> draws;
+    bool broken=false;
     vector<Transform> transforms;
     vector<const Draw*> vicinity;
     Vec visibleCenter{1e6f,1e6f,1e6f};
@@ -285,7 +286,7 @@ struct Scene::Impl {
     // Depth atlas with six 192px views per street light and a directional
     // projection below them. Refresh the atlas as the player changes districts.
     GLuint atlas=0,shadowProgram=0,shadowTarget=0;
-    Vec center{};
+    Vec center{},start{};
     void shadows(unsigned retained) {
         constexpr int side=192,extent=side*6;
         if(!shadowTarget) {
@@ -323,7 +324,7 @@ struct Scene::Impl {
             auto pos=row<0?center:lights[row].pos;
             vector<const Draw*> casters;
             for(auto& d:draws) {
-                if(d.overlay || d.lamp || d.cutout)continue;
+                if(d.overlay || d.lamp || d.cutout || (d.keyCrate && broken))continue;
                 float r=row<0?1500:lights[row].radius+4;
                 if(abs(d.center[0]-pos[0])>r+d.extent[0] || abs(d.center[1]-pos[1])>r+d.extent[1] ||
                    abs(d.center[2]-pos[2])>r+d.extent[2])continue;
@@ -458,6 +459,7 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
         bool bulb=on && (glass || model.find("light_bulb")!=string::npos || m.name.ends_with("_bulb"));
         bool cutout=model.find("foliage")!=string::npos || model.find("grass_")!=string::npos;
         Draw d{{},{},s.first,s.count,tex,m.overlay,s.transform,bulb,m.tint,cutout,m.secondary,layer};
+        d.keyCrate=w.keyCrate.contains(s.transform);
         if(on)d.emission=upload(m.emission);
         d.neon=m.name.find("signage_neon")!=string::npos;
         for(unsigned i=0;i<3;i++) {
@@ -481,14 +483,20 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
     stable_sort(r.draws.begin(),r.draws.end(),[](const Draw& a,const Draw& b) {
         return tie(a.overlay,a.texture)<tie(b.overlay,b.texture);
     });
-    r.relight(w.spawns.at(0));
+    r.start=w.spawns.at(0);
+    r.relight(r.start);
 }
 Scene::~Scene()=default;
 size_t Scene::textures() const {return impl->images.size();}
 
 unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
-                     const function<void(float,float)>& actors,span<const Vec> pickupLights) {
+                     const function<void(float,float)>& actors,span<const Vec> pickupLights,bool crateBroken) {
     auto& r=*impl;
+    if(r.broken!=crateBroken) {
+        r.broken=crateBroken;
+        r.lights.clear();
+        r.relight(r.broken?c.eye:r.start);
+    }
     if(hypot(c.eye[0]-r.center[0],c.eye[1]-r.center[1])>520 || abs(c.eye[2]-r.center[2])>300)
         r.relight(c.eye);
     r.resize(width,height);
@@ -541,7 +549,7 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
     r.collect(c.eye);
     for(auto draw:r.vicinity) {
         const auto& d=*draw;
-        if(!textured && d.overlay) continue;
+        if((!textured && d.overlay) || (r.broken && d.keyCrate))continue;
         Vec v;
         for(int i=0;i<3;i++) v[i]=d.center[i]-c.eye[i];
         bool visible=true;

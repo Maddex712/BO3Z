@@ -63,18 +63,26 @@ vector<Vec> starts(string_view text,World& world) {
         bool gate=name=="zombie_door" && value("classname")=="trigger_use";
         bool barrier=value("classname")=="zbarrier_zm_zod_gate_scissor";
         bool revive=name=="zm_perk_machine" && note=="specialty_quickrevive" && value("model")=="p7_zm_vending_revive";
+        bool kiosk=name=="beast_mode_kiosk" && value("model")=="p7_zm_zod_beast_basin";
+        bool crate=value("scriptbundlename")=="p7_fxanim_zm_zod_crate_breakable_03_start_bundle";
+        bool unlock=name=="unlock_quest_key" && note=="beast_melee_only";
+        bool key=name=="quest_key_pickup" && value("model")=="p7_fxanim_zm_zod_summoning_key_mod";
         auto fx=value("fxdef");
         bool omni=value("classname")=="build_light" && value("PRIMARY_TYPE")=="PRIMARY_OMNI";
         bool candle=fx.starts_with("light/fx_light_candle_");
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
-        if(!revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
+        if(!kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
            !burst && name!="initial_spawn_points")continue;
         auto p=item.find("\"origin\" \"");
         Vec v{};
         check(p!=string_view::npos && sscanf(string(item.substr(p+10,96)).c_str(),"%f %f %f",
               &v[0],&v[1],&v[2])==3,"Missing spawn coordinates");
         for(float x:v) check(isfinite(x) && abs(x)<50000,"Invalid spawn coordinates");
-        if(revive) {
+        if(kiosk)world.basins.push_back(v);
+        else if(unlock)world.crateTrigger=v;
+        else if(key)world.keyPos=v;
+        else if(crate)world.cratePos=v;
+        else if(revive) {
             world.revive=v;
             float yaw=0;
             check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1 && isfinite(yaw),"Missing perk orientation");
@@ -769,6 +777,9 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
             }
         }
         auto& list=group->second;
+        if(w.materials[g.material].name.starts_with("p7_zm_zod_crate_breakable_03_") &&
+           hypot(t.origin[0]-w.cratePos[0],t.origin[1]-w.cratePos[1])<1 && abs(t.origin[2]-w.cratePos[2])<1)
+            w.keyCrate.insert(unsigned(w.transforms.size()));
         if(list.empty()) w.surfaces.push_back({lo,hi,g.first,g.count,g.material,unsigned(w.transforms.size())});
         else {
             unsigned start=g.first;
@@ -823,6 +834,48 @@ void placeRevive(World& w,const Region& r,const Catalog& catalog,unsigned imageC
     }
     w.transforms.push_back(t);
 }
+void beastModels(World& w,const Region& arms,const Region& orb,
+                 const Catalog& catalog,unsigned imageCount) {
+    Images images;
+    for(unsigned i=0;i<imageCount;++i) {
+        const auto& name=catalog.imageName(i);
+        if(!name.starts_with("i_wpn_t7_zmb_zod_tentacle_") && !name.starts_with("i_mtl_p7_zm_zod_"))continue;
+        auto [it,fresh]=images.emplace(name,i);
+        if(!fresh && catalog.imagePixels(it->second)<65536 && catalog.imagePixels(it->second)<catalog.imagePixels(i))
+            it->second=i;
+    }
+    auto mesh=[&](Model& m,const Region& src,size_t p,string_view name,bool skin) {
+        check(src.view().substr(p-src.base).starts_with(name),"Unexpected Beast mesh");
+        World temp;
+        auto data=decodeProp(temp,src,p,catalog,{},skin?&m.skin:nullptr);
+        check(!data.counts.empty(),"Empty Beast mesh");
+        m.vertices=std::move(temp.vertices);m.indices=std::move(temp.indices);m.counts=std::move(data.counts);
+    };
+    for(int i=0;i<2;i++) {
+        string label="wpn_t7_zmb_zod_beast_arms_view";
+        if(i)label+="_dw";
+        auto& rig=w.beastRig[i];
+        rig.names=w.bloodhound.names;
+        appendRig(rig,arms,i?0x55bcc5d:0x5416982,label,i?75:107);
+        auto& m=w.tentacles[i];
+        mesh(m,arms,i?0x55bdf08:0x54183ea,label,true);
+        check(m.counts.size()==4,"Beast arm part count changed");
+        int ambient=images.at("i_wpn_t7_zmb_zod_tentacle_ambient_c");
+        int tip=images.at(i?"i_wpn_t7_zmb_zod_tentacle_electric_c":"i_wpn_t7_zmb_zod_tentacle_claw_c");
+        m.images={tip,ambient,tip,tip};
+    }
+    w.keyRig.names=w.bloodhound.names;
+    appendRig(w.keyRig,orb,0xc602a6e,"p7_fxanim_zm_zod_summoning_key_mod",41);
+    mesh(w.summoningKey,orb,0xc6034de,"p7_fxanim_zm_zod_summoning_key_lod",true);
+    check(w.keyCrate.size()==2 && w.summoningKey.counts.size()==20 && w.basins.size()==15,
+          "Unsupported quest assets");
+    for(int i=0;i<20;i++) {
+        string suffix=i==0?"blade_c":i<4?"disk_m":i==4?"shell_outer_m":i==5?"shell_inner_m":
+                      i==6?"shell_outer_decal_c":i==7?"disk_decal_c":"01_disk_0"+to_string((i-8)%6+1)+"_m";
+        w.summoningKey.images.push_back(images.at("i_mtl_p7_zm_zod_summoning_key_"+suffix));
+    }
+}
+
 void powerModels(World& w,const Region& r,const Catalog& catalog,unsigned imageCount) {
     Images images;
     for(unsigned i=0;i<imageCount;++i) {
@@ -909,9 +962,10 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region viewTracks(0x7cb8400,0x7cc3b6f);
     Region revive(0x4d82000,0x4d82800);
     Region power(0x4f5c800,0x4f77800);
+    Region arms(0x5416700,0x5605000),orb(0xc602800,0xc604000),keyIdle(0x6e96d00,0x6e97200);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -980,6 +1034,9 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     placeProps(world,dir,models,placements,packages,imageCount,aliases);
     placeRevive(world,revive,packages,imageCount);
     powerModels(world,power,packages,imageCount);
+    beastModels(world,arms,orb,packages,imageCount);
+    world.keyRig.tracks=std::move(keyIdle.data);
+    world.beastRig[0].tracks=std::move(arms.data);
     loadBrushes(world,clip);
     return world;
 }

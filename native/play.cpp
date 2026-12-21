@@ -76,10 +76,10 @@ Java_dev_local_bo3z_Play_font(JNIEnv* env,jclass,jlong id) {
     return array;
 }
 extern "C" JNIEXPORT jlongArray JNICALL
-Java_dev_local_bo3z_Play_clips(JNIEnv* env,jclass,jint fd) {
+Java_dev_local_bo3z_Play_clips(JNIEnv* env,jclass,jint fd,jint mapFd) {
     try {
         vector<jlong> values;
-        for(auto& s:samples(fd)){values.push_back(s.offset);values.push_back(s.length);}
+        for(auto& s:samples(fd,mapFd)){values.push_back(s.offset);values.push_back(s.length);values.push_back(s.level);}
         auto a=env->NewLongArray(values.size());
         if(a)env->SetLongArrayRegion(a,0,values.size(),values.data());
         return a;
@@ -116,15 +116,17 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
         }
         a.actors->draw(*a.scene,g,w,h);
         if(a.playing)a.actors->panels(g,w,h);
-        int events=0;
-        if(a.playing || !g.health)for(auto cue:g.sounds)events|=1<<int(cue);
+        uint32_t events=0;
+        if(a.playing || !g.health)for(auto cue:g.sounds)events|=1u<<int(cue);
         if(a.playing || !g.health)g.sounds.clear();
         auto gate=g.atGate();
         jint data[]={a.playing?1:(!g.health?3:g.elapsed>0?2:0),g.round,g.points,g.health,
                      g.mag,g.reserve,g.burst,g.kills,gate?gate->cost:g.atRevive()?-g.scripts.revivePrice:g.atWall()?(g.ownsBurst?2:1):0,
                      int(g.reload>0),g.recovery>0?int(ceil(g.recovery)):g.quickRevive?-1:0,
-                     events,g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district,
-                     g.pickupMessage>0?g.pickupId:0,int(ceil(g.doublePoints)),int(ceil(g.instaKill))};
+                     jint(events),g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district,
+                     g.pickupMessage>0?g.pickupId:0,int(ceil(g.doublePoints)),int(ceil(g.instaKill)),
+                     g.beast?max(1,int(ceil(g.scripts.mana*Solo::beastTime))):0,
+                     g.nearKey()?2:g.basin()>=0?1:0,g.scripts.beastCharges,g.hasKey};
         env->SetIntArrayRegion(state,0,std::size(data),data);
     }catch(const exception& e){error(env,e);}
 }

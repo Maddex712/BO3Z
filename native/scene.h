@@ -13,7 +13,7 @@ public:
     Scene(const World& world,const Catalog& catalog);
     ~Scene();
     unsigned draw(const Camera& camera,int width,int height,bool textured=true,
-                  const std::function<void(float,float)>& actors={},std::span<const Vec> pickupLights={});
+                  const std::function<void(float,float)>& actors={},std::span<const Vec> pickupLights={},bool crateBroken=false);
     size_t textures() const;
 };
 }

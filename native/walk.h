@@ -14,6 +14,7 @@ public:
     float trace(Vec start,Vec unitDirection,float range) const;
     bool stand(Vec& feet);
     void reset(Vec spawn);
+    void breakCrate(bool broken);
     void move(float seconds,float vx,float vy,bool jump=false);
 };
 }

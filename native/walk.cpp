@@ -84,13 +84,14 @@ struct Walker::Impl {
         }
         tile.last=++serial;
         auto props=tile.cells.find(k);
-        if(props!=tile.cells.end())for(auto r:props->second)fn(r);
+        if(props!=tile.cells.end())for(auto r:props->second)
+            if(!broken || !w.keyCrate.contains(r.transform))fn(r);
     }
     vector<Triangle> brushFaces;
     vector<Contact> local;
     Vec pos{},spawn{},anchor{};
     float vz=0,remainder=0;
-    bool grounded=false,cache=false;
+    bool grounded=false,cache=false,broken=false;
     Vec vertex(unsigned i,unsigned transform) const {
         auto p=w.vertices[w.indices[i]].position;
         if(!transform) return p;
@@ -270,6 +271,9 @@ struct Walker::Impl {
 };
 Walker::Walker(const World& w):impl(make_unique<Impl>(w)){reset(w.spawns.at(0));}
 Walker::~Walker()=default;
+void Walker::breakCrate(bool broken) {
+    impl->broken=broken;impl->cache=false;
+}
 void Walker::reset(Vec p){impl->reset(p);}
 Vec Walker::feet() const{return impl->pos;}
 Vec Walker::eye() const{auto p=feet();p[2]+=60;return p;}

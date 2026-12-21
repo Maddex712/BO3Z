@@ -51,15 +51,16 @@ void main(){
         gl_Position=vec4(q.xy*zoom,q.z*1.00024417-8.00097668,q.z);
         return;
     }
-    if(kind>=2 && kind<=4){
+    if((kind>=2 && kind<=4) || kind==9){
         // First-person view uses its own depth range and field of view.
         skin(v);
-        v+=vec3(-3.,-.8+sway,-2.2+.06*sin(clockTime*2.7))+aim*alignView;
+        if(kind==9)v+=vec3(0.,0.,-.6);
+        else v+=vec3(-3.,-.8+sway,-2.2+.06*sin(clockTime*2.7))+aim*alignView;
         pos=v;
         gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,v.x*1.005-.501,v.x);
     } else {
         if(kind==5 || kind==8)surfaceNormal=meshNormal.xyz*2.-1.;
-        else if(kind==0)skin(v);
+        else if(kind==0 || kind==10 || kind==11)skin(v);
         else {
             v=pose(position,39);
             surfaceNormal=spin(meshNormal.xyz*2.-1.,39);
@@ -97,7 +98,7 @@ void main(){
     }
     vec4 albedo=texture(colorMap,uv);
     vec3 n=normalize(surfaceNormal);
-    vec3 view=normalize(kind>=2 && kind<=4?-pos:eye-pos);
+    vec3 view=normalize(((kind>=2 && kind<=4) || kind==9)?-pos:eye-pos);
     if(dot(n,view)<0.) n=-n;
     if(eyes){color=vec4(1.,.52,.045,1.);return;}
     vec3 sun=normalize(vec3(-.35,-.48,1.));
@@ -110,7 +111,16 @@ void main(){
         color=vec4(gold+vec3(1.,.91,.54)*spec+vec3(.08,1.,.35)*(.16+.88*rim),1.);
         return;
     }
+    if(kind==10 || kind==11) {
+        vec3 brass=kind==11?albedo.rgb:mix(vec3(.32,.175,.04),vec3(.96,.72,.30),albedo.r);
+        color=vec4(brass*(.81+.74*diffuse)+spec+vec3(.31,.17,.48)*rim+vec3(.42,.22,.055)*flinch,1.);
+        return;
+    }
     if(albedo.a<.36) discard;
+    if(kind==9) {
+        color=vec4(albedo.rgb*(vec3(.77,.66,.88)+diffuse)+vec3(.38,.16,.52)*rim+.28*spec,1.);
+        return;
+    }
     vec3 rgb=albedo.rgb*(vec3(.59,.66,.78)+vec3(.72,.61,.44)*diffuse);
     if(kind>=2 && kind<=4){
         if(kind==2) {
@@ -160,6 +170,7 @@ struct Buffer {
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
     Buffer bodies[2],heads[2],gun,hands,burst,gate;
+    Buffer tentacles[2],key;
     map<string,Buffer> power;
     int metal=-1,chalk=-1;
     map<string,GLuint> ui;
@@ -199,7 +210,7 @@ struct Actors::Impl {
         unsigned first=0;
         for(size_t i=0;i<b.m->counts.size();++i) {
             int image=b.m->images[i];
-            glUniform1i(loc("kind"),kind);
+            glUniform1i(loc("kind"),kind==10 && (i==0 || i==6 || i==7)?11:kind);
             glUniform1i(loc("eyes"),image<0);
             if(image>=0) glBindTexture(GL_TEXTURE_2D,maps.at(image));
             glDrawElements(GL_TRIANGLES,b.m->counts[i],GL_UNSIGNED_INT,(void*)(size_t(first)*4));
@@ -257,6 +268,8 @@ void main(){
     impl->prepare(impl->hands,world.hands,catalog,110);
     impl->prepare(impl->gate,world.gate,catalog,0);
     for(auto& [name,model]:world.powerModels)impl->prepare(impl->power[name],model,catalog,0);
+    impl->prepare(impl->key,world.summoningKey,catalog,41);
+    for(int i=0;i<2;i++)impl->prepare(impl->tentacles[i],world.tentacles[i],catalog,world.beastRig[i].rig.size());
     impl->metal=world.metal;
     impl->prepare(impl->gun,world.revolver,catalog,16,world.metal);
     impl->chalk=world.chalk;
@@ -279,9 +292,11 @@ void Actors::panels(const Solo& s,int w,int h) {
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     };
     draw("panel_rnd",0,height-200,224,200,{.03,.015,.01},.9);
-    draw("panel_ammo",width-328,height-192,328,192,{.03,.015,.01},.9);
-    draw("ammo_elmclipamo",width-151,height-97,72,72,{1,.72,.44},1);
-    draw("ammo_elmttlamo",width-69,height-73,40,32,{1,.72,.44},1);
+    if(!s.beast) {
+        draw("panel_ammo",width-328,height-192,328,192,{.03,.015,.01},.9);
+        draw("ammo_elmclipamo",width-151,height-97,72,72,{1,.72,.44},1);
+        draw("ammo_elmttlamo",width-69,height-73,40,32,{1,.72,.44},1);
+    }
     if(s.recovery>0) {
         float x=(width-160)*.5f,y=(height-160)*.5f;
         float progress=1-s.recovery/Solo::recoveryTime;
@@ -338,6 +353,14 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             glUniform3fv(r.loc("origin"),1,g.pos.data());
             r.value("yaw",g.yaw);r.draw(r.gate,5);
         }
+        if(s.scripts.keyVisible) {
+            glUniform3fv(r.loc("origin"),1,s.map.keyPos.data());
+            r.value("yaw",0);
+            r.value("flinch",s.scripts.keyGlow?.72f+.28f*sin(s.elapsed*4):0);
+            r.palette(assets.keyIdle.sample(fmod(s.elapsed*assets.keyIdle.fps/60,1.f)),41);
+            r.draw(r.key,10);
+            r.value("flinch",0);
+        }
         for(size_t i=0;i<pickups.size();++i) {
             glUniform3fv(r.loc("origin"),1,lights[i].data());
             r.value("yaw",s.elapsed*1.8f);
@@ -352,7 +375,7 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             r.draw(r.bodies[e.id%2],0);
             r.draw(r.heads[(e.id/2)%2],1);
         }
-    },lights);
+    },lights,s.crateBroken);
     glClear(GL_DEPTH_BUFFER_BIT);
     if(s.recovery>0) {
         glBindVertexArray(0);glDisable(GL_DEPTH_TEST);glUseProgram(0);
@@ -367,17 +390,31 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
     glUniform1i(r.loc("metalMap"),3);
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,r.maps.at(r.metal));
     glActiveTexture(GL_TEXTURE0);
-    auto& idle=s.burst?assets.burstIdle:assets.idle;
-    auto& fire=s.burst?assets.burstFire:assets.fire;
-    auto& reload=s.burst?(s.mag?assets.burstReload:assets.burstEmpty):assets.reload;
-    const Pose& view=s.burst && s.knife>0?assets.melee.sample(1-s.knife/.45f):
-                     s.reload>0?reload.sample(1-s.reload/1.65f):
-                     s.kick>0?fire.sample(1-s.kick/.135f):idle.frames.front();
-    r.palette(view,s.burst?15:16,110);
-    if(s.burst)r.draw(r.burst,3);
-    else r.draw(r.gun,2);
-    r.palette(view,110);
-    r.draw(r.hands,4);
+    if(s.beast) {
+        for(int i=0;i<2;i++) {
+            auto& idle=assets.beastIdle[i];
+            auto& run=assets.beastRun[i];
+            const Pose& pose=s.knife>0?assets.beastStrike[i].sample(1-s.knife/.8f):
+                i && s.shock>0?assets.beastShock.sample(1-s.shock/.8f):
+                s.transformed<1.44f?assets.beastRaise[i].sample(s.transformed/1.44f):
+                s.pace>.95f?run.sample(fmod(s.transformed*.5f,1.f)):
+                idle.sample(fmod(s.transformed*idle.fps/(idle.frames.size()-1),1.f));
+            r.palette(pose,s.map.beastRig[i].rig.size());
+            r.draw(r.tentacles[i],9);
+        }
+    } else {
+        auto& idle=s.burst?assets.burstIdle:assets.idle;
+        auto& fire=s.burst?assets.burstFire:assets.fire;
+        auto& reload=s.burst?(s.mag?assets.burstReload:assets.burstEmpty):assets.reload;
+        const Pose& view=s.burst && s.knife>0?assets.melee.sample(1-s.knife/.45f):
+                         s.reload>0?reload.sample(1-s.reload/1.65f):
+                         s.kick>0?fire.sample(1-s.kick/.135f):idle.frames.front();
+        r.palette(view,s.burst?15:16,110);
+        if(s.burst)r.draw(r.burst,3);
+        else r.draw(r.gun,2);
+        r.palette(view,110);
+        r.draw(r.hands,4);
+    }
 
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,0);
     glActiveTexture(GL_TEXTURE0);

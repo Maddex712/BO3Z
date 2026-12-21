@@ -58,7 +58,15 @@ struct MapProgram {
         std::vector<std::string> required;
         std::string endOn;
     };
-    std::shared_ptr<const Bytes> code;
+    std::shared_ptr<const Bytes> code,beastCode,questCode;
+    bool keyVisible=false,keyGlow=false;
+    std::string keyAnimation;
+    void revealKey();
+    int beastCharges=0;
+    float mana=0;
+    bool manaEmpty=false;
+    void changeCharges(int delta);
+    void changeMana(float delta);
     std::map<uint32_t,int> serverFields,clientFields;
     std::vector<ZoneLink> links;
     std::vector<std::pair<std::string,std::string>> triggers;

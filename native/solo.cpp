@@ -238,6 +238,7 @@ void Solo::navigate() {
     }
 }
 void Solo::reset() {
+    player.breakCrate(false);
     enemies.clear();startArea();
     camera={player.eye(),0,0};
     if(district) {
@@ -263,6 +264,8 @@ void Solo::reset() {
     cooldown=healDelay=invincible=accumulator=0;
     pending={};lethal=headshot=false;
     recovery=0;revivesUsed=0;quickRevive=false;
+    beast=crateBroken=hasKey=false;
+    usedBasins.clear();transformed=shock=0;manaTicks=0;
     drops.clear();bag.clear();
     doublePoints=instaKill=pickupMessage=0;
     dropsThisRound=earned=pickupId=0;
@@ -288,6 +291,71 @@ bool Solo::atRevive() const {
     for(auto& v:q)v/=length;
     return player.trace(camera.eye,q,length)>length-36;
 }
+int Solo::basin() const {
+    if(beast || recovery || !scripts.beastCharges || !player.grounded())return -1;
+    for(size_t i=0;i<map.basins.size();++i) {
+        auto p=map.basins[i];p[2]+=39;
+        auto v=delta(p,camera.eye);
+        float d=sqrt(dot(v,v));
+        if(d>=90 || abs(v[2])>48 || usedBasins.contains(int(i)) ||
+           v[0]*cos(camera.yaw)+v[1]*sin(camera.yaw)<distance(p,camera.eye)*.55f)continue;
+        if(d<1)return int(i);
+        for(auto& x:v)x/=d;
+        if(player.trace(camera.eye,v,d)>d-21)return int(i);
+    }
+    return -1;
+}
+bool Solo::nearKey() const {
+    if(recovery || hasKey || (beast?crateBroken:!scripts.keyVisible))return false;
+    auto target=crateBroken?map.keyPos:map.crateTrigger;
+    if(crateBroken)target[2]+=9.5f;
+    auto v=delta(target,camera.eye);
+    float d=sqrt(dot(v,v));
+    if(d<1 || d>88 || blocked(player.feet(),target))return false;
+    for(auto& x:v)x/=d;
+    float y=camera.yaw,p=camera.pitch;
+    return dot(v,{cos(y)*cos(p),sin(y)*cos(p),sin(p)})>.74f && player.trace(camera.eye,v,d)>d-24;
+}
+void Solo::endBeast() {
+    beast=false;transformed=shock=knife=0;cooldown=.25f;
+    player.reset(humanFeet);camera=humanView;camera.eye=player.eye();
+    invincible=2;
+    for(auto& e:enemies){e.windup=0;e.cooldown=1;}
+    beginSearch();
+}
+bool Solo::beastInput(Input& in) {
+    if(!beast && in.interact) {
+        if(nearKey()) {
+            hasKey=true;scripts.keyVisible=scripts.keyGlow=false;sounds.push_back(Cue::grab);in.interact=false;
+        } else if(int i=basin();i>=0) {
+            humanFeet=player.feet();humanView=camera;humanView.zoom=1;
+            usedBasins.insert(i);
+            scripts.changeMana(1);scripts.changeCharges(-1);
+            beast=true;manaTicks=0;transformed=shock=0;
+            reload=aim=kick=knife=0;queued=0;cooldown=.65f;
+            camera.zoom=1;in.interact=false;
+            sounds.push_back(Cue::beastStart);
+        }
+    }
+    if(!beast)return false;
+    transformed+=dt;
+    decay(shock);
+    // The original monitor invokes the mana export every 50 ms.
+    if(++manaTicks%3==0)scripts.changeMana(manaTicks==1500?-scripts.mana:-1.f/500);
+    if(in.interact || scripts.manaEmpty) {
+        endBeast();return true;
+    }
+    if(!cooldown && in.melee) {
+        knife=.8f;cooldown=.8f;sounds.push_back(Cue::lunge);
+        if(nearKey()) {
+            scripts.revealKey();crateBroken=true;player.breakCrate(true);sounds.push_back(Cue::smash);
+        } else fight(true);
+    } else if(!cooldown && in.fire) {
+        shock=.8f;cooldown=.8f;sounds.push_back(Cue::zap);fight(false);
+    }
+    in.interact=in.swapGun=in.supply=in.fire=in.aim=in.melee=in.reload=false;
+    return false;
+}
 void Solo::swapGun() {
     swap(otherMag,mag);swap(otherReserve,reserve);
     burst=!burst;
@@ -304,7 +372,7 @@ Vec Solo::head(const Enemy& e) const {
 void Solo::fight(bool slash) {
     float y=camera.yaw,p=camera.pitch;
     Vec d{cos(y)*cos(p),sin(y)*cos(p),sin(p)};
-    float range=slash?76:1600;
+    float range=beast?(slash?112:440):(slash?76:1600);
     Enemy* victim=nullptr;
     bool head=false;
     for(auto& e:enemies) if(e.health>0) {
@@ -322,7 +390,7 @@ void Solo::fight(bool slash) {
         }
     }
     if(!victim || player.trace(camera.eye,d,range)<range) return;
-    victim->health-=instaKill>0?victim->health:slash?150:burst?(head?240:80):(head?210:64);
+    victim->health-=(beast || instaKill>0)?victim->health:slash?150:burst?(head?240:80):(head?210:64);
     victim->hurt=.14f;
     hit=.18f;headshot=head && !slash;lethal=victim->health<=0;
     if(lethal) {
@@ -383,7 +451,7 @@ void Solo::updatePickups() {
         decay(drop.lifespan);
         if(!drop.lifespan)return true;
         auto p=player.feet();
-        if(recovery || distance(drop.pos,p)>48 || abs(drop.pos[2]-p[2])>42 || blocked(p,drop.pos))return false;
+        if(beast || recovery || distance(drop.pos,p)>48 || abs(drop.pos[2]-p[2])>42 || blocked(p,drop.pos))return false;
         auto v=delta(drop.pos,p);
         float d=sqrt(dot(v,v));
         if(d>1) {
@@ -397,6 +465,7 @@ void Solo::updatePickups() {
 void Solo::pursue(Enemy& e) {
     decay(e.hurt);decay(e.cooldown);
     if(e.health<=0){e.fall+=dt;return;}
+    if(beast){e.windup=0;return;}
     Vec p=player.feet();
     float gap=distance(p,e.feet);
     auto visible=[&] {
@@ -491,6 +560,7 @@ void Solo::tick(Input input) {
         }
         return;
     }
+    if(beastInput(input))return;
     if(!healDelay) health=min(100,health+1);
     if(reload>0) {
         const auto& clip=burst?(mag?assets.burstReload:assets.burstEmpty):assets.reload;
@@ -531,13 +601,13 @@ void Solo::tick(Input input) {
             kick=.135f;sounds.push_back(burst?Cue::burstShot:Cue::shot);fight(false);
         } else {cooldown=.25f;sounds.push_back(Cue::empty);}
     }
-    if((input.reload || (!mag && !cooldown)) && reserve && mag<capacity() && !reload && !knife && !queued) {
+    if(!beast && (input.reload || (!mag && !cooldown)) && reserve && mag<capacity() && !reload && !knife && !queued) {
         reload=1.65f;
     }
     aim+=clamp(float(input.aim && !reload && !knife)-aim,-.12f,.12f);
     camera.zoom=1+.32f*aim;
     float y=camera.yaw,f=input.forward,r=input.right;
-    float speed=(aim>.1f?104:input.sprint && f>0 && !reload?267:165)/max(1.f,hypot(f,r));
+    float speed=(beast?(input.sprint?355:250):aim>.1f?104:input.sprint && f>0 && !reload?267:165)/max(1.f,hypot(f,r));
     auto was=player.feet();
     float vx=speed*(cos(y)*f+sin(y)*r),vy=speed*(sin(y)*f-cos(y)*r);
     for(auto& e:enemies) if(e.health>0) {
@@ -565,6 +635,8 @@ void Solo::tick(Input input) {
         if(!nextRound) nextRound=5;
         decay(nextRound);
         if(!nextRound) {
+            scripts.changeCharges(1);
+            usedBasins.clear();
             round++;dropsThisRound=0;remaining=min(48,4+round*2);announcement=3;spawnDelay=.35f;
             reserve=min(stock(),reserve+16);sounds.push_back(Cue::round);
         }

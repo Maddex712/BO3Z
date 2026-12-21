@@ -41,7 +41,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     static { System.loadLibrary("bo3z"); }
     private static native long load(String[] names,int[] handles) throws IOException;
     private static native byte[] font(long game);
-    private static native long[] clips(int fd) throws IOException;
+    private static native long[] clips(int fd,int mapFd) throws IOException;
     private static native void initGL(long game) throws IOException;
     private static native void frame(long game,int width,int height,float dt,int keys,
             float forward,float right,float turn,float tilt,int[] state) throws IOException;
@@ -53,7 +53,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private GLSurfaceView view;
     private Overlay overlay;
     private final Controls controls=new Controls();
-    private final int[] state=new int[19],previous=new int[19];
+    private final int[] state=new int[23],previous=new int[23];
     private long clock;
     private int width,height;
     private volatile boolean failed,background;
@@ -142,14 +142,15 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
                     index=files(root,DocumentsContract.getDocumentId(index.get("snd")));
                     if(index.containsKey("all"))index=files(root,DocumentsContract.getDocumentId(index.get("all")));
                 }
-                try(ParcelFileDescriptor bank=file(index,"zm_common.all.sabl")){
-                    long[] offsets=clips(bank.getFd());
+                try(ParcelFileDescriptor bank=file(index,"zm_common.all.sabl");
+                    ParcelFileDescriptor level=file(index,"zm_zod.all.sabl")){
+                    long[] offsets=clips(bank.getFd(),level.getFd());
                     SoundPool pool=new SoundPool.Builder().setMaxStreams(12).setAudioAttributes(
                             new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()).build();
                     pool.setOnLoadCompleteListener((p,s,status)->Log.i("BO3Z","Sound "+s+" status "+status));
-                    int[] ids=new int[offsets.length/2];
-                    for(int i=0;i<ids.length;i++)if(offsets[2*i+1]>0)
-                        ids[i]=pool.load(bank.getFileDescriptor(),offsets[i*2],offsets[i*2+1],1);
+                    int[] ids=new int[offsets.length/3];
+                    for(int i=0;i<ids.length;i++)if(offsets[3*i+1]>0)
+                        ids[i]=pool.load((offsets[i*3+2]==0?bank:level).getFileDescriptor(),offsets[i*3],offsets[i*3+1],1);
                     runOnUiThread(()->{
                         if(isDestroyed() || isFinishing()){pool.release();destroy(game);return;}
                         session=game;audio=pool;sound=ids;
@@ -204,7 +205,8 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             for(int i=0;i<sound.length;i++)if((state[11]&(1<<i))!=0 && sound[i]!=0)
                 audio.play(sound[i],.65f,.65f,1,0,1);
             if(!Arrays.equals(state,previous) || overlay.values[0]<0) {
-                if(state[0]!=previous[0] || state[4]!=previous[4] || state[12]!=previous[12])
+                if(state[0]!=previous[0] || state[4]!=previous[4] || state[12]!=previous[12] ||
+                   state[20]!=previous[20] || state[21]!=previous[21] || state[22]!=previous[22])
                     Log.i("BO3Z","match "+Arrays.toString(state));
                 System.arraycopy(state,0,previous,0,state.length);
                 int[] copy=state.clone();
@@ -258,7 +260,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             case KeyEvent.KEYCODE_BUTTON_START:case KeyEvent.KEYCODE_ENTER:bit=START;break;
             case KeyEvent.KEYCODE_BUTTON_A:case KeyEvent.KEYCODE_SPACE:bit=2;break;
             case KeyEvent.KEYCODE_BUTTON_B:case KeyEvent.KEYCODE_BUTTON_THUMBR:bit=32;break;
-            case KeyEvent.KEYCODE_BUTTON_X:bit=overlay.values[8]!=0?64:16;break;
+            case KeyEvent.KEYCODE_BUTTON_X:bit=overlay.values[8]!=0 || overlay.values[19]!=0 || overlay.values[20]!=0?64:16;break;
             case KeyEvent.KEYCODE_BUTTON_Y:bit=128;break;
             case KeyEvent.KEYCODE_BUTTON_THUMBL:case KeyEvent.KEYCODE_SHIFT_LEFT:bit=1;break;
             case KeyEvent.KEYCODE_BUTTON_R2:case KeyEvent.KEYCODE_F:bit=4;break;
@@ -291,7 +293,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private final class Overlay extends View {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final String[] pickups={"","MAX AMMO","DOUBLE POINTS","INSTA-KILL","NUKE"};
-        volatile int[] values=new int[19];
+        volatile int[] values=new int[23];
         Overlay(Typeface f){super(Play.this);values[0]=-1;p.setTypeface(f);p.setShadowLayer(4,1,2,0xff000000);}
         void line(Canvas c,String text,float x,float y,float size,int color){
             p.setTextSize(size);p.setColor(color);c.drawText(text,x,y,p);
@@ -325,11 +327,19 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             if(v[18]>0)line(c,"INSTA-KILL    "+v[18],w/2,h-38,22,gold);
             if(v[10]<0)line(c,"QUICK REVIVE",164,h-128,19,0xff83dcff);
             line(c,""+v[2],173,h-55,36,gold);
-            line(c,""+v[4],w-115,h-42,47,white);
-            line(c,""+v[5],w-49,h-46,28,white);
-            line(c,v[6]!=0?"RK5":"BLOODHOUND",w-99,h-106,21,gold);
+            if(v[22]!=0)line(c,"SUMMONING KEY",184,h-153,18,gold);
+            if(v[19]>0) {
+                line(c,"BEAST    "+v[19],w-125,h-76,29,0xffe2b7ff);
+                line(c,"X   RETURN",w-125,h-33,20,white);
+            } else {
+                line(c,""+v[4],w-115,h-42,47,white);
+                line(c,""+v[5],w-49,h-46,28,white);
+                line(c,v[6]!=0?"RK5":"BLOODHOUND",w-99,h-106,21,gold);
+            }
             if(v[3]<100)line(c,""+v[3]+" HP",173,h-28,22,0xffff6a52);
-            String message=v[10]>0?"REVIVING   "+v[10]:v[8]<0?"X   QUICK REVIVE   "+(-v[8]):
+            String message=v[10]>0?"REVIVING   "+v[10]:
+                    v[20]==2?(v[19]>0?"B   SMASH CRATE":"X   TAKE SUMMONING KEY"):
+                    v[20]==1?"X   BECOME THE BEAST   /   "+v[21]:v[19]>0?"":v[8]<0?"X   QUICK REVIVE   "+(-v[8]):
                     v[8]>2?"X   OPEN GATE   "+v[8]:v[8]==1?"X   RK5   500":v[8]==2?"X   RK5 AMMO   250":
                     v[9]!=0?"RELOADING":v[4]==0 && v[5]==0?"LB   AMMO   500":"";
             if(!message.isEmpty())line(c,message,w/2,h/2+96,24,gold);
