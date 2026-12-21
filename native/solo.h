@@ -49,11 +49,13 @@ struct Solo {
     bool nearKey() const;
     bool nearPen() const;
     bool nearBadge() const;
-    bool hasBadge=false,badgePlaced=false;
+    bool hasBadge=false,badgePlaced=false,hasDetectiveWorm=false;
+    bool atDetectiveTable() const;
     bool facingTable(Vec trigger) const;
     bool atMagicianTable() const;
     bool hasPen=false,penPlaced=false,hasWorm=false;
-    bool inRitualRoom() const;
+    bool inRitualRoom(MapProgram::Site site) const;
+    bool inRitualRoom() const {return inRitualRoom(scripts.currentSite);}
     int tableAction() const;
     bool beast=false,crateBroken=false,hasKey=false;
     float transformed=0,shock=0;

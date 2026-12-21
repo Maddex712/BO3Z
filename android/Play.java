@@ -374,7 +374,8 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             line(c,""+v[2],173,h-55,36,gold);
             if((v[22]&1)!=0)line(c,"SUMMONING KEY",184,h-153,18,gold);
             if((v[22]&2)!=0)line(c,"FOUNTAIN PEN",184,h-178,18,gold);
-            if((v[22]&4)!=0)line(c,"GATEWORM",184,h-178,18,gold);
+            int worms=Integer.bitCount(v[22]&20);
+            if(worms>0)line(c,worms==2?"GATEWORM  x2":"GATEWORM",184,h-178-((v[22]&2)!=0?25:0),18,gold);
             if((v[22]&8)!=0)line(c,"DETECTIVE BADGE",184,h-203,18,gold);
             if(v[28]!=-1)line(c,v[29]>0?"RETURN TO THE RITUAL    "+v[29]:
                     v[28]==-2?"RITUAL COMPLETE":v[28]==-3?"RITUAL FAILED":

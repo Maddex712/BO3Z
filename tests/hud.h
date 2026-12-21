@@ -132,9 +132,10 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             }
             if(s.hasKey)text("SUMMONING KEY",122,height-153,18,gold,0);
             if(s.hasPen)text("FOUNTAIN PEN",122,height-178,18,gold,0);
-            if(s.hasWorm)text("GATEWORM",122,height-178,18,gold,0);
+            int worms=int(s.hasWorm)+int(s.hasDetectiveWorm);
+            if(worms)text(worms==2?"GATEWORM  x2":"GATEWORM",122,height-178-(s.hasPen?25:0),18,gold,0);
             if(s.hasBadge)text("DETECTIVE BADGE",122,height-203,18,gold,0);
-            auto& ritual=s.scripts.ritual;
+            auto& ritual=s.scripts.currentRitual();
             if(ritual.active || ritual.outcomePC)
                 text(!ritual.active?(ritual.complete?"RITUAL COMPLETE":"RITUAL FAILED"):
                      !s.inRitualRoom()?"RETURN TO THE RITUAL    "+to_string(max(1,int(ceil(ritual.grace)))):

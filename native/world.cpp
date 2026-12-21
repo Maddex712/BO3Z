@@ -75,6 +75,8 @@ vector<Vec> starts(string_view text,World& world) {
         bool useTable=name=="quest_ritual_usetrigger_magician";
         bool rubyUse=name=="quest_ritual_usetrigger_detective";
         bool rubyAnchor=name=="defend_area_detective";
+        bool rubySpawn=name=="defend_area_spawn_point_detective" && note=="spawn_location";
+        bool rubyVolume=name=="defend_area_volume_detective" && value("model")=="?85";
         bool scriptTable=name=="ritual_pedestal" && (value("script_string")=="ritual_detective" ||
                          value("script_string")=="ritual_femme");
         bool rubyCircle=name=="quest_ritual_magic_circle_on" && value("script_string")=="ritual_detective";
@@ -97,7 +99,7 @@ vector<Vec> starts(string_view text,World& world) {
         bool candle=fx.starts_with("light/fx_light_candle_");
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
         if(!stair && !box && !hook && !kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
-           !rubyUse && !scriptTable && !rubyCircle && !rubyAnchor &&
+           !rubySpawn && !rubyVolume && !rubyUse && !scriptTable && !rubyCircle && !rubyAnchor &&
            !guard && !badge && !cargo && !smash &&
            !keeper && !pen && !table && !useTable && !burst && !defense && !center && !anchor &&
            !circle && name!="initial_spawn_points" && name!="quest_personal_item_canal_door")continue;
@@ -120,11 +122,13 @@ vector<Vec> starts(string_view text,World& world) {
             world.scriptTables.push_back({v,yaw*.01745329252f});
         }
         else if(rubyAnchor)world.detectiveAnchor=v;
+        else if(rubyVolume)world.detectiveCenter=v;
         else if(smash)world.badgeTrigger=v;
-        else if(pen || table || keeper || defense || anchor || circle || guard || badge || cargo || rubyCircle) {
+        else if(pen || table || keeper || defense || anchor || circle || guard || badge || cargo || rubyCircle || rubySpawn) {
             float yaw;
             check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1 && isfinite(yaw),"Invalid ritual orientation");
-            auto& dest=rubyCircle?world.detectiveCircle:circle?world.ritualCircle:
+            auto& dest=rubySpawn?world.detectiveSpawns.emplace_back():
+                       rubyCircle?world.detectiveCircle:circle?world.ritualCircle:
                        defense?world.defenseSpawns.emplace_back():anchor?world.ritualAnchor:
                        guard?world.badgeSpawns.emplace_back():badge?world.badgeDrop:cargo?world.badgeCrate:
                        keeper?world.keeperSpawns.emplace_back():table?world.ritualTable:
@@ -1254,7 +1258,9 @@ void loadWallBuy(World& w,int fd,Catalog& packages,unsigned imageCount) {
     // The reveal model shares ordinary skin, eye, teeth and shoe maps
     // with core_common. Other materials are local to Shadows of Evil.
     for(auto name:{"i_c_zom_zod_magician_shoes_c","i_c_gen_arm_short_skin_c",
-                   "i_c_gen_insidemouth_teeth_c","i_c_gen_eye_blue_c"})
+                   "i_c_gen_insidemouth_teeth_c","i_c_gen_eye_blue_c",
+                   "i_c_zom_zod_detective_pants1_clean_c","i_c_zom_zod_detective_pants2_clean_c",
+                   "i_the_detective_shoes_c","i_the_detective_handcuffs_g","i_the_detective_fedora_c"})
         packages.addImages("core_common",name);
     packages.addImages("core_common","i_viewarm_zom_zod_detective_");
     packages.addImages("core_common","i_c_zom_zod_detective_jacket");
@@ -1263,7 +1269,8 @@ void loadWallBuy(World& w,int fd,Catalog& packages,unsigned imageCount) {
     for(unsigned i=0;i<end;i++) {
         auto& name=packages.imageName(i);
         if(i<imageCount && name!="i_t7_zm_chalk_buy_triton_c" &&
-           !name.starts_with("i_c_zom_zod_supp_") && !name.starts_with("i_c_zom_der_richtofen_head_old_"))continue;
+           !name.starts_with("i_c_zom_zod_supp_") && !name.starts_with("i_c_zom_der_richtofen_head_old_") &&
+           !name.starts_with("i_c_zom_zod_partner_") && !name.starts_with("i_c_zom_der_dempsey_head_"))continue;
         auto [it,added]=images.emplace(name,i);
         if(!added && packages.imagePixels(i)>packages.imagePixels(it->second)) it->second=i;
     }
@@ -1281,6 +1288,21 @@ void loadWallBuy(World& w,int fd,Catalog& packages,unsigned imageCount) {
         auto it=images.find(string("i_c_")+layer);
         check(it!=images.end(),"Missing ritual textures. Prepare a fresh folder from the Steam installation.");
         w.victim.images.push_back(it->second);
+    }
+    // The partner uses the same mouth, eye and arm surfaces as the lawyer.
+    constexpr const char* partnerLayers[]={
+        "i_c_gen_insidemouth_teeth_c","i_c_gen_insidemouth_teeth_c","i_c_gen_eye_blue_c",
+        "i_c_zom_der_dempsey_head_hair_c","i_c_zom_der_dempsey_head_lashes_c",
+        "i_c_zom_zod_partner_head_hair_c","i_c_zom_zod_partner_head_c",
+        "i_c_zom_zod_detective_pants2_clean_c","i_c_zom_zod_detective_pants1_clean_c",
+        "i_the_detective_shoes_c","i_the_detective_handcuffs_g","i_c_zom_zod_supp_casual_jacket2_c",
+        "i_c_zom_zod_supp_casual_jacket1_c","i_c_gen_arm_short_skin_c","i_the_detective_fedora_c",
+        nullptr,"i_c_zom_zod_supp_partner_glasses1_c"};
+    check(w.partner.counts.size()==size(partnerLayers),"Unknown partner surfaces");
+    for(auto layer:partnerLayers) {
+        if(!layer) {w.partner.images.push_back(-2);continue;} // Embedded lens map
+        check(images.contains(layer),"Missing partner textures. Prepare a fresh folder from the Steam installation.");
+        w.partner.images.push_back(images.at(layer));
     }
     World arms;
     auto handsLod=decodeProp(arms,hands,0x209e54fa,packages,{},&w.hands.skin);
@@ -1310,7 +1332,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region gargoyle(0xc79bc00,0xc79ce00),boxes(0x834f000,0x8450000),grill(0x5cc4900,0x5cca000);
     Region hookIcon(0x57d5300,0x57d64d8);
     Region pen(0x6c41000,0x6c5d000),ritual(0x6c89000,0x6c9a000),ritualClips(0x6e9c000,0x6eaa200);
-    Region canalClips(0xf1e2000,0xf207200);
+    Region canalClips(0xf1e2000,0xf207200),partner(0x6e67000,0x6e76000);
     Region lawyer(0x6d84000,0x6d8c000),victimClips(0x6eaa100,0x6f63000),wormClip(0x6f79000,0x6f88000);
     Region circle(0x205000,0x205400);
     Region keeper(0x5e43000,0x5e48000),red(0xf128000,0xf12c000),keeperClips(0xef9e000,0xefb9000);
@@ -1319,7 +1341,8 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     streamPatch(fd,[&](span<const uint8_t> part){
         for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,
                     &strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes,
-                    &grill,&pen,&canalClips,&keeper,&red,&keeperClips,&ritual,&ritualClips,&circle,&lawyer,&victimClips,
+                    &grill,&pen,&canalClips,&keeper,&red,&keeperClips,&ritual,&ritualClips,&circle,
+                    &lawyer,&partner,&victimClips,
                     &wormClip}) r->read(pos,part);
         pos+=part.size();
     });
@@ -1348,6 +1371,25 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
           world.badgeSpawns.size()==2,"Missing detective placement");
     volume(68,world.defenseCenter,world.defenseHalf);
     volume(79,world.badgeTrigger,world.badgeHalf);
+    // The Ruby Rabbit trigger is a union of seven hulls, including
+    // diagonal entrance cuts and a sloping boundary along the stairs.
+    size_t ruby=0x921e116+85*8;
+    check(world.detectiveCenter!=Vec{} && entities.get<uint16_t>(ruby+4)==7,"Unknown Ruby Rabbit volume");
+    for(unsigned i=0;i<7;i++) {
+        size_t hull=0x921e70e + 32*(entities.get<uint16_t>(ruby+6)+i);
+        World::Hull part{entities.get<Vec>(hull),entities.get<Vec>(hull+12),{}};
+        unsigned count=entities.get<uint16_t>(hull+28);
+        check(count<=2,"Unknown Ruby Rabbit hull");
+        for(unsigned j=0;j<count;j++) {
+            size_t p=0x922004e + 20*(entities.get<uint16_t>(hull+30)+j);
+            auto slab=entities.get<World::Hull::Slab>(p);
+            check(abs(hypot(slab.axis[0],slab.axis[1],slab.axis[2])-1)<.001f &&
+                  isfinite(slab.center) && slab.half>0 && slab.half<500,"Invalid defense slab");
+            part.slabs.push_back(slab);
+        }
+        world.detectiveVolume.push_back(std::move(part));
+    }
+    check(world.detectiveSpawns.size()==7,"Missing Ruby Rabbit spawns");
     world.hookIcon=inlineImage("t7_hud_zm_beastmode_grapplehook",hookIcon.data);
     actors(world,characters,body,pistol,packages,imageCount);
     readRig(world,body,strings);
@@ -1438,7 +1480,16 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     beastModels(world,arms,orb,gargoyle,boxes,pen,ritual,circle,packages,imageCount);
     world.cargoRig.tracks=std::move(canalClips.data);
     world.ritualRig.tracks=std::move(ritualClips.data);
-    world.victimRig.names=world.wormRig.names=world.bloodhound.names;
+    world.victimRig.names=world.wormRig.names=world.partnerRig.names=world.bloodhound.names;
+    world.partnerLens=inlineImage("i_c_zom_zod_supp_partner_glasses2_g",partner.data);
+    appendRig(world.partnerRig,partner,0x6e6d8d0,"c_zom_zod_partner_reveal_fb",295);
+    {
+        World temp;
+        auto parts=decodeProp(temp,partner,0x6e720bd,packages,{},&world.partner.skin);
+        world.partner.vertices=std::move(temp.vertices);
+        world.partner.indices=std::move(temp.indices);
+        world.partner.counts=std::move(parts.counts);
+    }
     appendRig(world.victimRig,lawyer,0x6d84f06,"c_zom_zod_lawyer_reveal_fb",295);
     appendRig(world.wormRig,pen,0x6c5c4bd,"p7_zm_zod_relic_magician",40);
     world.victimRig.tracks=std::move(victimClips.data);

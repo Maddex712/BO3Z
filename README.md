@@ -2,9 +2,9 @@
 
 Play solo Zombies with a native C++ runtime for Android ARM64 and Linux. BO3Z uses the map, models, animations and sounds from your own Steam installation of *Call of Duty: Black Ops III*. It runs offline and targets the AYN Thor.
 
-**This is a playable prototype.** Survive waves, earn points, buy the RK5, open gates and collect power-ups. Become the Beast to reach the Summoning Key, grapple onto the Junction balcony, power Quick Revive and open five mechanical staircases. Defend the magician’s ritual against red Keepers to collect the first Gateworm.
+**This is a playable prototype.** Survive waves, earn points, buy the RK5, open gates and collect power-ups. Become the Beast to reach the Summoning Key, grapple onto the Junction balcony, power Quick Revive and open five mechanical staircases. Complete the magician’s and detective’s rituals to collect two Gateworms.
 
-You can also recover the Detective Badge in Canals. Only the magician’s ritual is playable. Pack-a-Punch, the Mystery Box, most perks and some enemies are missing. The lawyer and Gateworm use their original animations, but some ritual effects are missing. Some electrical boxes respond to shocks without powering a device. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
+The Footlight and Waterfront rituals are unfinished. Pack-a-Punch, the Mystery Box, most perks and some enemies are missing. The sacrifices use their original animations. Some ritual effects are missing. Some electrical boxes respond to shocks without powering a device. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
 
 [Download source](https://github.com/Maddex712/BO3Z/archive/refs/heads/main.zip) · [Build guide](TESTING.md) · [Controls](#controls) · [First match](#first-match)
 
@@ -18,7 +18,7 @@ The download contains source code. Build the app locally and keep your game data
 
 ## Setup
 
-**Updating an older prepared folder?** Run [prepare.py](TESTING.md#prepare-the-local-game-directory) again with a new output folder to include the lawyer’s shared textures. Players using the full Steam `zone` directory can keep using it.
+**Updating an older prepared folder?** Run [prepare.py](TESTING.md#prepare-the-local-game-directory) again with a new output folder to include the shared textures for the lawyer and the detective’s partner. Players using the full Steam `zone` directory can keep using it.
 
 ### Android
 
@@ -56,7 +56,7 @@ Click or press **Enter** to start. The desktop viewer also accepts a prepared `B
 
 **Canals** — Use the upper basin, cross the bridge and take the metal stairs down. Shock the yellow power box at the dead end. Double back past the base of the stairs and follow the bend under the bridge to the open grate. Face the crate and press **B** or **V** to smash it. Return to human form and retrace your steps from the basin. Press **X** or **E** to take the Detective Badge, then watch both ends of the canal for Keepers.
 
-**Ruby Rabbit** — From the upper Canals basin, cross the bridge and grapple to the gargoyle above the left balcony. Follow the rear stairs down two floors and shock the yellow box near the front entrance. As a human, climb the new outside stairs and go up one floor inside. Face the ritual table and press **X** or **E** to place the badge. The detective’s ritual stops there for now.
+**Ruby Rabbit** — From the upper Canals basin, cross the bridge and grapple to the gargoyle above the left balcony. Follow the rear stairs down two floors and shock the yellow box near the front entrance. As a human, climb the new outside stairs and go up one floor inside. Face the ritual table and press **X** or **E** to place the badge. With the Summoning Key, interact again and defend the room for 20 seconds. Watch the balconies and both staircases. Once the key returns, take the Gateworm from the table.
 
 **Practice** — Before starting, choose Junction, Canals, Waterfront, Footlight or Subway to play with gates open. Choose Starting Alley for normal gate prices.
 

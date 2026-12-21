@@ -260,7 +260,7 @@ struct Buffer {
 }
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
-    Buffer bodies[2],heads[2],gun,hands,burst,gate,keeper,ritualKey,relic,circle,victim;
+    Buffer bodies[2],heads[2],gun,hands,burst,gate,keeper,ritualKey,relic,circle,victim,partner;
     Buffer tentacles[2],key,gargoyle,powerBox,stairs,grill,crane,cargo,pen,badge;
     GLuint wideBuffer=0;
     void widePalette(const Pose& pose) {
@@ -288,7 +288,8 @@ struct Actors::Impl {
     map<int,GLuint> maps;
     GLint loc(const char* name) {return glGetUniformLocation(shader,name);}
     void value(const char* name,float x){glUniform1f(loc(name),x);}
-    void prepare(Buffer& buffer,const Model& m,const Catalog& catalog,int joints,int extra=-1) {
+    void prepare(Buffer& buffer,const Model& m,const Catalog& catalog,int joints,int extra=-1,
+                 const Texture* embedded=nullptr) {
         // A palette contains only the active model's joints.
         if(joints)
             for(auto& skin:m.skin)for(size_t i=0;i<skin.weights.size();i++)
@@ -297,8 +298,8 @@ struct Actors::Impl {
         auto ids=m.images;
         if(extra>=0) ids.push_back(extra);
         for(int id:ids) {
-            if(id<0 || maps.contains(id)) continue;
-            auto image=catalog.image(id);
+            if((id<0 && !(id==-2 && embedded)) || maps.contains(id)) continue;
+            auto image=id==-2?*embedded:catalog.image(id);
             GLuint& tex=maps[id];
             glGenTextures(1,&tex);
             glBindTexture(GL_TEXTURE_2D,tex);
@@ -312,18 +313,20 @@ struct Actors::Impl {
               const vector<pair<float,float>>* visibility=nullptr,float phase=0) {
         glBindVertexArray(b.vao);
         unsigned first=0,glass=0;
-        size_t pane=&b==&victim?5:6;
+        bool glasses=&b==&victim || &b==&partner;
+        size_t pane=&b==&victim?5:&b==&partner?15:6;
         for(size_t i=0;i<b.m->counts.size();++i) {
             if(visibility) {
                 auto [from,to]=visibility->at(i);
                 if(phase<from || phase>=to){first+=b.m->counts[i];continue;}
             }
-            if((kind==14 || &b==&victim) && i==pane) {
+            if((kind==14 || glasses) && i==pane) {
                 glass=first;first+=b.m->counts[i];continue;
             }
             int image=b.m->images[i];
             int part=kind==10 && (i==0 || i==6 || i==7)?11:kind==12 && i==1?13:kind;
             if(&b==&victim && i==7)part=25;
+            if(&b==&partner && i==10)part=18;
             if(&b==&badge && i==1)part=kind+1;
             if(surfaces) {
                 if(kind==18)part=surfaces[i].mask>=0?14:surfaces[i].occlusion>=0?18:15;
@@ -339,10 +342,10 @@ struct Actors::Impl {
             first+=b.m->counts[i];
         }
         if(glass) {
-            // Glass covers opaque parts of the transformer or the lawyer.
+            // Draw the lenses after the face and the glass after the dial.
             glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
-            glUniform1i(loc("kind"),&b==&victim?24:17);
+            glUniform1i(loc("kind"),glasses?24:17);
             glBindTexture(GL_TEXTURE_2D,maps.at(b.m->images[pane]));
             glDrawElements(GL_TRIANGLES,b.m->counts[pane],GL_UNSIGNED_INT,(void*)(size_t(glass)*4));
             glDepthMask(GL_TRUE);glDisable(GL_BLEND);
@@ -405,6 +408,7 @@ void main(){
     impl->prepare(impl->badge,world.badge,catalog,0);
     impl->prepare(impl->ritualKey,world.ritualKey,catalog,45);
     impl->prepare(impl->victim,world.victim,catalog,295);
+    impl->prepare(impl->partner,world.partner,catalog,295,-1,&world.partnerLens);
     impl->prepare(impl->relic,world.relic,catalog,40,world.wormGlow);
     impl->prepare(impl->circle,world.circle,catalog,0);
     impl->prepare(impl->crane,world.crane,catalog,31);
@@ -488,7 +492,8 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         lights.push_back(p);
         pickups.push_back(&r.power.at(s.scripts.pickups.at(drop.type).model));
     }
-    auto& rite=s.scripts.ritual;
+    auto& rite=s.scripts.currentRitual();
+    auto& light=s.scripts.currentSite==MapProgram::Site::Detective?s.map.detectiveAnchor:s.map.ritualAnchor.pos;
     bool lit=rite.active || (rite.complete && rite.outcomePC);
     scene.draw(c,w,h,textures,[&](float zx,float zy){
         glUseProgram(r.shader);
@@ -496,7 +501,6 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         glUniform2f(r.loc("zoom"),zx,zy);
         glUniform3fv(r.loc("eye"),1,c.eye.data());
         glUniformMatrix3fv(r.loc("axes"),1,GL_FALSE,axes);
-        auto& light=s.map.ritualAnchor.pos;
         glUniform4f(r.loc("ritualLight"),light[0],light[1],light[2]+32,lit?235:0);
         r.value("clockTime",s.elapsed);
         glUniform3fv(r.loc("origin"),1,s.wall.data());
@@ -551,18 +555,14 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             glDepthMask(GL_FALSE);r.draw(r.circle,21);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
             r.value("flinch",0);
         };
-        drawCircle(s.map.detectiveCircle,false);
-        if(s.badgePlaced && hypot(s.map.detectiveAnchor[0]-c.eye[0],s.map.detectiveAnchor[1]-c.eye[1])<1600) {
-            auto frame=assets.ritualFrame(s.map,{},s.elapsed);
-            glUniform3fv(r.loc("origin"),1,s.map.detectiveAnchor.data());
-            r.value("yaw",s.map.detectiveCircle.yaw);
-            r.palette(frame.pen,1);r.draw(r.badge,29);
-        }
-        auto& circle=s.map.ritualCircle;
-        drawCircle(circle,lit);
-        if((lit || rite.relic || s.penPlaced) && hypot(circle.pos[0]-c.eye[0],circle.pos[1]-c.eye[1])<1600) {
+        auto drawRitual=[&](const MapProgram::Ritual& rite,bool detective) {
+            auto& circle=detective?s.map.detectiveCircle:s.map.ritualCircle;
+            bool active=rite.active || (rite.complete && rite.outcomePC);
+            drawCircle(circle,active);
+            if(!active && !rite.relic && !(detective?s.badgePlaced:s.penPlaced))return;
+            if(hypot(circle.pos[0]-c.eye[0],circle.pos[1]-c.eye[1])>=1600)return;
             auto frame=assets.ritualFrame(s.map,rite,s.elapsed);
-            auto& anchor=s.map.ritualAnchor;
+            World::Placement anchor=detective?World::Placement{s.map.detectiveAnchor,circle.yaw}:s.map.ritualAnchor;
             glUniform3fv(r.loc("origin"),1,anchor.pos.data());
             r.value("yaw",anchor.yaw);
             if(frame.key) {
@@ -571,12 +571,14 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
                 r.value("flinch",0);
             }
             if(!frame.pen.empty()) {
-                r.palette(frame.pen,1);r.draw(r.pen,23);
+                r.palette(frame.pen,1);
+                if(detective)r.draw(r.badge,29);
+                else r.draw(r.pen,23);
             }
             if(!frame.victim.empty()) {
                 r.widePalette(frame.victim);
                 glUniform1i(r.loc("wideRig"),1);
-                r.draw(r.victim,0);
+                r.draw(detective?r.partner:r.victim,0);
                 glUniform1i(r.loc("wideRig"),0);
             }
             if(!frame.worm.empty()) {
@@ -586,7 +588,9 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
                 glActiveTexture(GL_TEXTURE0);
                 r.palette(frame.worm,40);r.draw(r.relic,22);r.value("flinch",0);
             }
-        }
+        };
+        drawRitual(s.scripts.ritual,false);
+        drawRitual(s.scripts.detectiveRitual,true);
         if(state.visible) {
             auto& p=s.map.penDrop;
             glUniform3fv(r.loc("origin"),1,p.pos.data());
@@ -665,7 +669,7 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             r.draw(r.heads[(e.id/2)%2],1);
         }
     },lights,s.crateBroken,!s.district && s.elapsed<.15f,s.revivePowered(),
-       lit?&s.map.ritualAnchor.pos:nullptr,s.scripts.grate.offset(s.elapsed));
+       lit?&light:nullptr,s.scripts.grate.offset(s.elapsed));
     glClear(GL_DEPTH_BUFFER_BIT);
     if(s.recovery>0) {
         glBindVertexArray(0);glDisable(GL_DEPTH_TEST);glUseProgram(0);

@@ -28,6 +28,7 @@ struct Retail {
     Clip grappleOut,grapplePull,grappleIn,keeperRun,keeperAttack;
     Clip ritualStart,ritualLoop,ritualFast,ritualEnd,ritualIdle;
     Clip victimIntro,victimLoop,victimOutro,wormIdle;
+    Clip partnerIntro,partnerLoop,partnerOutro;
     float victimExit=0,keyVanish=0,humStart=0,humStop=0;
     float wormReveal() const {return victimExit+.25f;}
     struct RitualFrame {

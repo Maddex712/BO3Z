@@ -104,7 +104,9 @@ struct MapProgram {
     void takePen(float time);
     void placePen();
     void placeBadge();
+    enum class Site { Magician,Detective };
     struct Ritual {
+        Site site=Site::Magician;
         size_t defensePC=0,spawnPC=0,outcomePC=0;
         float started=0,defenseAt=0,spawnAt=0,outcomeAt=0,endDuration=0;
         float progress=0,duration=0,step=0,grace=0,spawnDelay=0;
@@ -112,11 +114,14 @@ struct MapProgram {
         bool present=false,active=false,complete=false,relic=false,powerups=true;
         bool barrier=false,spawn=false;
         std::string event;
-    } ritual;
+    } ritual,detectiveRitual;
+    Site currentSite=Site::Magician;
+    const Ritual& currentRitual() const {return currentSite==Site::Magician?ritual:detectiveRitual;}
+    Ritual& currentRitual() {return currentSite==Site::Magician?ritual:detectiveRitual;}
     std::shared_ptr<const Bytes> defenseCode;
     std::vector<float> spawnIntervals;
     float spawnInterval(int round) const;
-    void startRitual(float time,float endDuration);
+    void startRitual(float time,float endDuration,Site site=Site::Magician);
     void advanceRitual(float time,bool present,int round,int alive,int point);
     int beastCharges=0;
     float mana=0;

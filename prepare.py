@@ -19,7 +19,9 @@ DETECTIVE = (b"c_zom_detective_viewhands", b"i_viewarm_zom_zod_detective_main_c"
 
 
 RITUAL = (b"i_c_zom_zod_magician_shoes_c", b"i_c_gen_arm_short_skin_c",
-          b"i_c_gen_insidemouth_teeth_c", b"i_c_gen_eye_blue_c")
+          b"i_c_gen_insidemouth_teeth_c", b"i_c_gen_eye_blue_c",
+          b"i_c_zom_zod_detective_pants1_clean_c", b"i_c_zom_zod_detective_pants2_clean_c",
+          b"i_the_detective_shoes_c", b"i_the_detective_handcuffs_g", b"i_the_detective_fedora_c")
 
 
 def references(path):

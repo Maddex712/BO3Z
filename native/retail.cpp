@@ -293,22 +293,26 @@ Retail::RitualFrame Retail::ritualFrame(const World& world,const MapProgram::Rit
     // zm_zod_quest.csc links both rewards to tag_ritual_drop. The victim
     // appears 150 ms after the opening clip, linked to tag_char_jnt.
     if(!state.complete && (!state.active || age<ritualStart.duration()))frame.pen.push_back(tag(12));
+    bool detective=state.site==MapProgram::Site::Detective;
+    const auto& intro=detective?partnerIntro:victimIntro;
+    const auto& idle=detective?partnerLoop:victimLoop;
+    const auto& outro=detective?partnerOutro:victimOutro;
     float start=age-ritualStart.duration()-.15f;
-    float cycle=start-victimIntro.duration();
+    float cycle=start-intro.duration();
     if((state.active && start>=0) || (state.complete && ending<victimExit)) {
-        const Pose& current=state.complete?victimOutro.sample(ending/victimOutro.duration()):
-                            cycle<0?victimIntro.sample(start/victimIntro.duration()):loop(victimLoop,cycle);
+        const Pose& current=state.complete?outro.sample(ending/outro.duration()):
+                            cycle<0?intro.sample(start/intro.duration()):loop(idle,cycle);
         float blend=state.complete?ending/.4f:cycle<0?1.f:cycle/.2f;
         if(blend>=1)attach(frame.victim,current,3);
         else {
             // Crossfade around each joint's bind pivot, so rotating a limb
             // doesn't swing its origin around the base of the pedestal.
-            const Pose& from=state.complete?loop(victimLoop,cycle):victimIntro.frames.back();
+            const Pose& from=state.complete?loop(idle,cycle):intro.frames.back();
             float t=clamp(blend,0.f,1.f);
             auto anchor=tag(3);
             frame.victim.reserve(current.size());
             for(size_t i=0;i<current.size();++i) {
-                auto& bind=world.victimRig.bind[i];
+                auto& bind=(detective?world.partnerRig:world.victimRig).bind[i];
                 auto a=compose(from[i],bind),b=compose(current[i],bind);
                 float dot=0;
                 for(int k=0;k<4;k++)dot+=a.rotation[k]*b.rotation[k];
@@ -451,14 +455,16 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
     ritualFast=keyClip("loop_fast",0x6ea143d,68);
     ritualEnd=keyClip("end",0x6ea4587,36);
     ritualIdle=keyClip("end_idle",0x6ea9e09,36);
-    auto& victim=world.victimRig;
-    auto sacrifice=[&](string action,size_t pos) {
-        return decodeClip(victim.rig,victim.tracks,victim.names,
+    auto sacrifice=[&](auto& victim,string action,size_t pos) {
+        return decodeClip(victim.rig,world.victimRig.tracks,victim.names,
                           "ai_zombie_zod_ritual_sacrifice_"+action,pos-0x6eaa100,36,&victim.bind);
     };
-    victimIntro=sacrifice("intro",0x6eaa2d9);
-    victimLoop=sacrifice("loop",0x6f3858d);
-    victimOutro=sacrifice("outro",0x6f4df47);
+    victimIntro=sacrifice(world.victimRig,"intro",0x6eaa2d9);
+    victimLoop=sacrifice(world.victimRig,"loop",0x6f3858d);
+    victimOutro=sacrifice(world.victimRig,"outro",0x6f4df47);
+    partnerIntro=sacrifice(world.partnerRig,"intro",0x6eaa2d9);
+    partnerLoop=sacrifice(world.partnerRig,"loop",0x6f3858d);
+    partnerOutro=sacrifice(world.partnerRig,"outro",0x6f4df47);
     auto& worm=world.wormRig;
     wormIdle=decodeClip(worm.rig,worm.tracks,worm.names,"ai_zombie_zod_gateworm_idle_loop",
                         0x6f79a0f-0x6f79000,36,&worm.bind);

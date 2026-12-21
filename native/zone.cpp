@@ -408,6 +408,11 @@ Texture inlineImage(const string& name,span<const uint8_t> bytes) {
     auto h=bytes.data()+p;
     unsigned width=le<uint16_t>(h-72),height=le<uint16_t>(h-70),size=le<uint32_t>(h-32);
     size_t data=p+name.size()+1;
+    if(name=="i_c_zom_zod_supp_partner_glasses2_g") {
+        require(width==128 && height==128 && size==10936 && le<uint32_t>(h-24)==80 &&
+                data+size<=bytes.size(),"Unknown partner lens format");
+        return decode({name,"BC4","image",width,height,size},Bytes(bytes.begin()+data,bytes.begin()+data+size));
+    }
     require(width>0 && height>0 && width<=2048 && height<=2048 &&
             le<uint32_t>(h-24)==98 && size==((width+3)/4)*((height+3)/4)*16 &&
             data+size<=bytes.size(),"Unsupported inline HUD layout");

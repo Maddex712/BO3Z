@@ -94,7 +94,17 @@ struct World {
     Model ritualKey,relic;
     std::vector<Placement> keeperSpawns;
     Placement badgeCrate,badgeDrop,detectiveCircle;
-    Vec detectiveTrigger{},detectiveAnchor{};
+    Vec detectiveTrigger{},detectiveAnchor{},detectiveCenter{};
+    struct Hull {
+        Vec center,half;
+        struct Slab {Vec axis;float center,half;};
+        std::vector<Slab> slabs;
+    };
+    std::vector<Hull> detectiveVolume;
+    std::vector<Placement> detectiveSpawns;
+    Model partner;
+    Texture partnerLens;
+    ViewModel partnerRig;
     std::vector<Placement> scriptTables;
     Vec badgeTrigger{},badgeHalf{};
     std::vector<Placement> badgeSpawns;

@@ -503,7 +503,12 @@ Op decode(uint16_t op) {
     case 0x7d4:return Op::Minus;
     case 0xe07:return Op::EvalLocalVariableRefCached;
     case 0x14b:return Op::Jump;
-    // Magician quest callbacks and defend-area threads
+    // Ritual duration method and defend-area threads
+    case 0x13c3:return Op::SafeCreateLocalVariables;
+    case 0xad7:case 0x16b8:return Op::IW_EvalSelfFieldVarRef;
+    case 0xdce:return Op::Divide;
+    case 0x308:return Op::GetFloat;
+    case 0xea0:return Op::Multiply;
     case 0x336:case 0x80c:case 0x958:case 0x1b6b:return Op::SafeCreateLocalVariables;
     case 0x5e6:case 0xbd0:case 0x1dab:return Op::DevblockBegin;
     case 0x6c4:case 0xd82:return Op::GetZero;
@@ -579,7 +584,7 @@ struct Machine {
     int returnValue=0;
     float interval=0;
     static constexpr unsigned roundInterval=0x6a46e950;
-    enum class Site { Magician,Detective };
+    using Site=MapProgram::Site;
     MapProgram::Memento& memento;
     MapProgram::Ambush& guards;
     const string character;
@@ -642,10 +647,10 @@ struct Machine {
             check(!stack.empty(),"Script stack underflow");
             auto value=std::move(stack.back());stack.pop_back();return value;
         };
-        auto& rt=out.ritual;
+        auto& rt=out.currentRitual();
         bool outcome=symbol==success || symbol==failure;
         bool rite=outcome || symbol==beginRite;
-        bool defense=symbol==defend || symbol==wave;
+        bool defense=symbol==defend || symbol==wave || symbol==0x27323b36;
         enum class Ref {None,Local,Level,Self,Element,Placement,Callback,Append,Inside,ExitDistance,Guard,Relic};
         Ref target=Ref::None;
         string key;
@@ -836,7 +841,7 @@ struct Machine {
                     case 0xb46f18d4:stack.emplace_back(rt.progress);break;
                     case 0x9e054a5d:stack.emplace_back(Group{});break;
                     case 0x3dc82e65:stack.emplace_back(Entity{1});break;
-                    case 0x5fd95ddf:stack.emplace_back(out.crane.ritualState);break;
+                    case 0x5fd95ddf:stack.emplace_back(memento.ritualState);break;
                     case 0xa64ccb9c:stack.emplace_back(Group(rt.alive));break;
                     case 0xce363bed:stack.emplace_back(Array::Spawner);break;
                     default:throw runtime_error("Unknown defend-area field");
@@ -1014,7 +1019,7 @@ struct Machine {
                     else throw runtime_error("Unsupported player write");
                     break;
                 case Ref::Level:
-                    if(rite && ref==0x9bc9c61f)check(get<string>(value)=="magician","Unknown ritual");
+                    if(rite && ref==0x9bc9c61f)check(get<string>(value)==character,"Unknown ritual");
                     else if(holds_alternative<Array>(value))districtArray=ref;
                     else fields[ref]=get<int>(value);
                     break;
@@ -1038,8 +1043,21 @@ struct Machine {
                     case Array::Settings:check(get<string>(pop())=="zombie_spawn_delay","Unknown spawn setting");
                         stack.emplace_back(rt.spawnDelay);break;
                     case Array::Spawner:check(get<int>(pop())==0,"Unexpected spawner");stack.emplace_back(Entity{2});break;
-                    case Array::Areas:check(get<string>(pop())=="magician","Unexpected defense");stack.emplace_back(Entity{1});break;
-                    case Array::Order:stack.emplace_back(get<int>(pop()));break;
+                    case Array::Areas:check(get<string>(pop())==character,"Unexpected defense");stack.emplace_back(Entity{1});break;
+                    case Array::Order: {
+                        // The quest initializer fills the duration array in
+                        // completion order. The first entry uses GetZero
+                        // for its index, the following four use GetByte.
+                        int order=get<int>(pop());
+                        check(order>=0 && order<5 && u(u(32)+28)==0x8c87d8eb,"Bad ritual order");
+                        size_t init=u(u(32)+24);
+                        size_t entry=init+(order?2848+20*(order-1):2830);
+                        check(u(init+2824)==0x962b3ed4 && u(entry+(order?12:10))==0x962b3ed4 &&
+                              (!order || field<uint8_t>(b,entry+6)==order),"Missing ritual duration");
+                        int seconds=field<uint8_t>(b,entry+2);
+                        check(seconds>0 && seconds<=60,"Invalid ritual duration");
+                        stack.emplace_back(seconds);break;
+                    }
                     default:throw runtime_error("Unknown ritual array");
                     }
                     break;
@@ -1137,9 +1155,10 @@ struct Machine {
                 endOn=get<string>(pop());level=false;break;
             case Op::ClassFunctionCall:
                 check(symbol==beginRite && frame==1 && b[pc]==1 && stack.size()==2 &&
-                      get<Entity>(pop()).index==1 && get<int>(pop())==0,"Unexpected defend-area receiver");
+                      get<Entity>(pop()).index==1,"Unexpected defend-area receiver");
                 ++pc;aligned(4);
                 check(u(pc)==0x27323b36,"Unexpected defend-area method");
+                Machine(*out.defenseCode,out,fields,out.currentSite).run(u(pc),depth+1,{pop()});
                 pc+=4;rt.active=true;--frame;stack.emplace_back(0);break;
             case Op::ScriptMethodCall:
             case Op::ScriptMethodThreadCall:
@@ -1204,10 +1223,10 @@ struct Machine {
                         if(f.space==0xad23e503) {
                             bool on=f.symbol==0x74d6b22f;
                             if(str(0)=="zombie_drop_powerups")rt.powerups=on;
-                            else if(str(0)=="ritual_magician_complete")rt.complete=on;
+                            else if(str(0)=="ritual_"+character+"_complete")rt.complete=on;
                             else check(str(0)=="ritual_in_progress" || str(0)=="can_spawn_margwa","Unexpected ritual flag");
-                        } else if(str(0)=="ritual_state_magician")out.crane.ritualState=num(1);
-                        else if(str(0)=="quest_state_magician")out.crane.questState=num(1);
+                        } else if(str(0)=="ritual_state_"+character)memento.ritualState=num(1);
+                        else if(str(0)=="quest_state_"+character)memento.questState=num(1);
                         else if(str(0)=="ritual_current")rt.location=num(1);
                         else if(str(0)=="ritual_progress")rt.progress=num(1);
                         else if(str(0)=="item_glow_fx" && object==4)rt.glow=num(1);
@@ -1220,10 +1239,10 @@ struct Machine {
                         check(str(0)=="p7_fxanim_zm_zod_redemption_key_ritual_end_anim","Unknown ritual ending");
                         result=rt.endDuration;break;
                     case 0x1f5d26ed:
-                        check(str(0)=="ritual_pap" && str(1)=="relic_magician","Unknown ritual reward");
+                        check(str(0)=="ritual_pap" && str(1)=="relic_"+character,"Unknown ritual reward");
                         result=Entity{4};break;
                     case 0x7922262b:
-                        check(str(0)=="quest_ritual_item_placed_magician","Unknown reward location");
+                        check(str(0)=="quest_ritual_item_placed_"+character,"Unknown reward location");
                         result=Entity{5};break;
                     case 0x658d89a3:case 0xdc210153:case 0xe9c3870b:case 0x2d12aef1:
                     case 0xb600b7f6:case 0x67e7a937:case 0x9e3608e3:case 0x6ddd4fa4:
@@ -1650,39 +1669,46 @@ void MapProgram::placeBadge() {placeMemento(*this,Machine::Site::Detective);}
 float MapProgram::spawnInterval(int round) const {
     return spawnIntervals.at(clamp(round,1,60)-1);
 }
-void MapProgram::startRitual(float time,float endDuration) {
-    check(crane.ritualState==1 && !ritual.complete && !ritual.outcomePC && time>=0 &&
-          endDuration>0 && endDuration<60,"Invalid magician start");
-    ritual={};
-    ritual.started=ritual.spawnAt=ritual.defenseAt=time;
-    ritual.endDuration=endDuration;
-    Machine(*questCode,*this,serverFields).run(Machine::beginRite,0,{string("magician"),Machine::Entity{0}});
-    check(ritual.active && ritual.barrier && !ritual.powerups && ritual.event=="ritual_magician_start" &&
-          ritual.location && crane.ritualState==2,"Incomplete magician start");
+void MapProgram::startRitual(float time,float endDuration,Site site) {
+    Machine vm(*questCode,*this,serverFields,site);
+    check(vm.memento.ritualState==1 && !currentRitual().active && !currentRitual().outcomePC &&
+          time>=0 && endDuration>0 && endDuration<60,"Invalid ritual start");
+    currentSite=site;
+    auto& r=currentRitual();
+    check(!r.complete,"Ritual already complete");
+    r={};
+    r.site=site;
+    r.started=r.spawnAt=r.defenseAt=time;
+    r.endDuration=endDuration;
+    vm.run(Machine::beginRite,0,{vm.character,Machine::Entity{0}});
+    check(r.active && r.barrier && !r.powerups && r.event=="ritual_"+vm.character+"_start" &&
+          r.location && vm.memento.ritualState==2,"Incomplete ritual start");
 }
 void MapProgram::advanceRitual(float time,bool present,int round,int alive,int point) {
-    auto& r=ritual;
+    auto& r=currentRitual();
+    bool detective=currentSite==Site::Detective;
+    auto& item=detective?badge:crane;
     r.spawn=false;
     if(r.active && (time>=r.defenseAt || time>=r.spawnAt)) {
-        check(alive>=0 && alive<=6 && point>=0 && point<4,"Invalid defense state");
+        check(alive>=0 && alive<=6 && point>=0 && point<(detective?7:4),"Invalid defense state");
         r.present=present;r.round=round;r.alive=alive;r.point=point;r.spawnDelay=spawnInterval(round);
-        Machine vm(*defenseCode,*this,serverFields);
+        Machine vm(*defenseCode,*this,serverFields,currentSite);
         if(time>=r.defenseAt)vm.run(Machine::defend);
         if(r.active && time>=r.spawnAt)vm.run(Machine::wave);
         if(!r.active) {
             r.outcomeAt=time;r.spawnPC=0;
-            Machine end(*questCode,*this,serverFields);
-            if(r.complete)end.run(Machine::success,0,{string("magician"),Machine::Entity{0}});
-            else end.run(Machine::failure,0,{string("magician")});
+            Machine end(*questCode,*this,serverFields,currentSite);
+            if(r.complete)end.run(Machine::success,0,{end.character,Machine::Entity{0}});
+            else end.run(Machine::failure,0,{end.character});
             check(r.outcomePC && !r.barrier && r.powerups,"Invalid ritual outcome");
         }
     }
     if(r.outcomePC && time>=r.outcomeAt) {
-        Machine end(*questCode,*this,serverFields);
-        if(r.complete)end.run(Machine::success,0,{string("magician"),Machine::Entity{0}});
-        else end.run(Machine::failure,0,{string("magician")});
-        check(!r.outcomePC && (r.complete?(r.relic && r.glow==2 && crane.ritualState==3):
-              crane.ritualState==1),"Invalid ritual cleanup");
+        Machine end(*questCode,*this,serverFields,currentSite);
+        if(r.complete)end.run(Machine::success,0,{end.character,Machine::Entity{0}});
+        else end.run(Machine::failure,0,{end.character});
+        check(!r.outcomePC && (r.complete?(r.relic && r.glow==2 && item.ritualState==3):
+              item.ritualState==1),"Invalid ritual cleanup");
     }
 }
 

@@ -268,7 +268,7 @@ void Solo::reset() {
     cooldown=healDelay=invincible=accumulator=0;
     pending={};lethal=headshot=false;
     recovery=0;revivesUsed=0;quickRevive=false;
-    beast=crateBroken=hasKey=hasPen=penPlaced=hasWorm=hasBadge=badgePlaced=false;
+    beast=crateBroken=hasKey=hasPen=penPlaced=hasWorm=hasBadge=badgePlaced=hasDetectiveWorm=false;
     defenseBag.clear();
     pulling=-1;aimHeld=false;pullTime=travelTime=0;
     usedBasins.clear();transformed=shock=0;manaTicks=0;
@@ -351,15 +351,30 @@ bool Solo::nearBadge() const {
     float y=camera.yaw,p=camera.pitch;
     return dot(v,{cos(y)*cos(p),sin(y)*cos(p),sin(p)})>.70f && player.trace(camera.eye,v,d)>d-8;
 }
-bool Solo::inRitualRoom() const {
-    auto p=delta(player.feet(),map.defenseCenter);
+bool Solo::inRitualRoom(MapProgram::Site site) const {
+    bool ruby=site==MapProgram::Site::Detective;
+    auto p=delta(player.feet(),ruby?map.detectiveCenter:map.defenseCenter);
+    if(ruby) {
+        for(auto& part:map.detectiveVolume) {
+            bool inside=true;
+            for(int i=0;i<3;i++)if(abs(p[i]-part.center[i])>part.half[i])inside=false;
+            for(auto& slab:part.slabs)if(abs(dot(p,slab.axis)-slab.center)>slab.half)inside=false;
+            if(inside)return true;
+        }
+        return false;
+    }
     for(int i=0;i<3;i++)if(abs(p[i])>map.defenseHalf[i])return false;
     return true;
 }
 int Solo::tableAction() const {
-    if(hasBadge && !beast && !recovery && facingTable(map.detectiveTrigger))return 11;
+    if(atDetectiveTable())return hasBadge?11:scripts.detectiveRitual.relic?8:hasKey?7:9;
     if(!atMagicianTable())return 0;
     return hasPen?6:scripts.ritual.relic?8:hasKey?7:9;
+}
+bool Solo::atDetectiveTable() const {
+    if(beast || recovery || (!hasBadge && !scripts.detectiveRitual.relic &&
+       (!badgePlaced || scripts.badge.ritualState!=1 || scripts.detectiveRitual.outcomePC)))return false;
+    return facingTable(map.detectiveTrigger);
 }
 bool Solo::atMagicianTable() const {
     if(beast || recovery || (!hasPen && !scripts.ritual.relic &&
@@ -505,20 +520,21 @@ bool Solo::beastInput(Input& in) {
         } else if(nearPen()) {
             scripts.takePen(elapsed);hasPen=true;activate(scripts.crane.found);
             sounds.push_back(Cue::memento);in.interact=false;
-        } else if(tableAction()==11) {
-            scripts.placeBadge();hasBadge=false;badgePlaced=true;
-            activate(scripts.badge.ready);
-            sounds.push_back(Cue::place);in.interact=false;
-        } else if(atMagicianTable()) {
-            if(hasPen) {
-                scripts.placePen();hasPen=false;penPlaced=true;
-                activate(scripts.crane.ready);
+        } else if(int action=tableAction()) {
+            bool detective=atDetectiveTable();
+            auto& state=detective?scripts.detectiveRitual:scripts.ritual;
+            if(action==6 || action==11) {
+                if(detective) {scripts.placeBadge();hasBadge=false;badgePlaced=true;}
+                else {scripts.placePen();hasPen=false;penPlaced=true;}
+                activate(detective?scripts.badge.ready:scripts.crane.ready);
                 sounds.push_back(Cue::place);
-            } else if(scripts.ritual.relic) {
-                scripts.ritual.relic=false;scripts.ritual.glow=0;
-                hasWorm=true;sounds.push_back(Cue::worm);
-            } else if(hasKey) {
-                scripts.startRitual(elapsed,assets.ritualEnd.duration());
+            } else if(action==8) {
+                state.relic=false;state.glow=0;
+                (detective?hasDetectiveWorm:hasWorm)=true;
+                sounds.push_back(Cue::worm);
+            } else if(action==7) {
+                scripts.startRitual(elapsed,assets.ritualEnd.duration(),
+                    detective?MapProgram::Site::Detective:MapProgram::Site::Magician);
                 defenseBag.clear();hasKey=false;
                 activate("ritual_in_progress");
                 sounds.push_back(Cue::ritualStart);sounds.push_back(Cue::barrierUp);
@@ -607,7 +623,7 @@ void Solo::fight(bool slash) {
     if(lethal) {
         kills++;
         score(slash?130:head?100:60);
-        if(!victim->keeper && scripts.ritual.powerups && earned>nextDrop)dropAt(victim->feet);
+        if(!victim->keeper && scripts.currentRitual().powerups && earned>nextDrop)dropAt(victim->feet);
         sounds.push_back(victim->keeper?Cue::keeperDeath:Cue::kill);
     } else {score(10);sounds.push_back(Cue::hit);}
 }
@@ -704,28 +720,36 @@ void Solo::spawnKeeper(World::Placement portal,int index,bool defender) {
     throw runtime_error("Keeper portal has no walkable exit");
 }
 Cue Solo::ritualLoopSound() const {
-    const auto& r=scripts.ritual;
+    const auto& r=scripts.currentRitual();
     if(!health)return Cue::count;
     if(r.active && elapsed-r.started>=assets.humStart)return Cue::ritualHum;
     if(r.complete && (r.outcomePC || r.relic)) {
         float ending=elapsed-r.outcomeAt+r.endDuration;
         if(ending<assets.humStop)return Cue::ritualHum;
-        if(ending>=assets.wormReveal() && inRitualRoom())return Cue::wormLoop;
     }
+    // A reward left behind still makes sound when the player returns.
+    auto audible=[&](const MapProgram::Ritual& rite,MapProgram::Site site) {
+        return rite.complete && (rite.outcomePC || rite.relic) &&
+               elapsed-rite.outcomeAt+rite.endDuration>=assets.wormReveal() && inRitualRoom(site);
+    };
+    if(audible(scripts.ritual,MapProgram::Site::Magician) ||
+       audible(scripts.detectiveRitual,MapProgram::Site::Detective))return Cue::wormLoop;
     return Cue::count;
 }
 void Solo::updateRitual(float previous) {
-    auto& r=scripts.ritual;
+    auto& r=scripts.currentRitual();
+    bool detective=scripts.currentSite==MapProgram::Site::Detective;
+    auto& points=detective?map.detectiveSpawns:map.defenseSpawns;
     if(!r.active && !r.outcomePC)return;
     bool defending=r.active;
     int living=count_if(enemies.begin(),enemies.end(),[](auto& e){return e.defender && e.health>0;});
     if(defenseBag.empty()) {
-        defenseBag={0,1,2,3};
+        for(size_t i=0;i<points.size();i++)defenseBag.push_back(int(i));
         shuffle(defenseBag.begin(),defenseBag.end(),rng);
     }
     scripts.advanceRitual(elapsed,inRitualRoom() && !recovery,round,living,defenseBag.back());
     if(r.spawn) {
-        spawnKeeper(map.defenseSpawns.at(r.point),r.point,true);
+        spawnKeeper(points.at(r.point),r.point,true);
         defenseBag.pop_back();
     }
     if(defending && !r.active) {
@@ -733,7 +757,8 @@ void Solo::updateRitual(float previous) {
         flags.erase("ritual_in_progress");
         sounds.push_back(Cue::barrierDown);
         if(r.complete) {
-            activate("ritual_magician_complete");penPlaced=false;
+            activate(detective?"ritual_detective_complete":"ritual_magician_complete");
+            (detective?badgePlaced:penPlaced)=false;
         }
     }
     // Remaining audio follows the key animation as the script waits.

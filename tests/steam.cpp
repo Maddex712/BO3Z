@@ -402,8 +402,29 @@ int main(int argc,char** argv) try {
                 if(r.event!="ritual_magician_succeed" || !r.relic || r.glow!=2 || r.outcomePC ||
                    r.progress!=100 || c.ritualState!=3 || c.questState!=3 || spawns<10 || spawns>11)
                     throw runtime_error("Incorrect magician reward");
+                // Leave the first worm on its pedestal through a failed
+                // attempt and a successful defense in the other district.
+                auto& ruby=script.detectiveRitual;
+                script.startRitual(55,assets.ritualEnd.duration(),t7::MapProgram::Site::Detective);
+                if(!ruby.active || ruby.location!=2 || ruby.duration!=25 || abs(ruby.step-.4f)>.0001f ||
+                   ruby.event!="ritual_detective_start")
+                    throw runtime_error("Incorrect Ruby Rabbit start");
+                for(int i=0;i<400;i++)script.advanceRitual(55+i/60.f,false,1,0,i%7);
+                if(ruby.event!="ritual_detective_fail" || ruby.complete || badge.ritualState!=1 || !r.relic)
+                    throw runtime_error("Failed detective ritual damaged magician reward");
+                script.startRitual(62,assets.ritualEnd.duration(),t7::MapProgram::Site::Detective);
+                int portals=0;
+                for(int i=0;i<1700;i++) {
+                    script.advanceRitual(62+i/60.f,true,1,0,portals%7);
+                    if(ruby.spawn)portals++;
+                    if(i==380 && assets.ritualFrame(w,ruby,62+i/60.f).victim.size()!=295)
+                        throw runtime_error("Missing partner at Ruby Rabbit");
+                }
+                if(portals<7 || !ruby.complete || !ruby.relic || ruby.glow!=2 || badge.ritualState!=3 ||
+                   ruby.event!="ritual_detective_succeed" || !r.relic || c.ritualState!=3)
+                    throw runtime_error("Incomplete pair of ritual rewards");
                 r.relic=false;
-                expectScene(54,false,false,false);
+                expectScene(91,false,false,false);
                 if(assets.cargo.frames.size()!=356 || assets.crane.frames.size()!=561 ||
                    assets.cargoVisibility.size()!=11 || assets.cargoVisibility[8].first<.75f ||
                    assets.cargoVisibility[8].first!=assets.cargoVisibility[9].second)
@@ -430,6 +451,11 @@ int main(int argc,char** argv) try {
             for(size_t i=0;i<w.hooks.size();i++)if(abs(w.program.hookReady[i]-float(i)*.05f)>.0001f)
                 throw runtime_error("Grapple script timing changed");
             geometry.add(catalog.image(w.wormGlow).rgba);
+            geometry.add(w.partner.vertices);geometry.add(w.partner.indices);geometry.add(w.partner.skin);
+            for(int i:w.partner.images) {
+                if(i==-2)geometry.add(w.partnerLens.rgba);
+                else geometry.add(catalog.image(i).rgba);
+            }
             for(auto mesh:{&w.staircase,&w.stairClip,&w.grill,&w.crane,&w.cargo,&w.pen,&w.badge,&w.ritualKey,&w.victim,&w.relic,&w.circle}) {
                 geometry.add(mesh->vertices);geometry.add(mesh->indices);geometry.add(mesh->skin);
                 for(int i:mesh->images)geometry.add(catalog.image(i).rgba);

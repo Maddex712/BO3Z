@@ -288,6 +288,22 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     check(ritual.active && !game.hasKey && !game.atMagicianTable() && game.inRitualRoom(),"Ritual did not start");
     using t7::Cue;
     std::vector<Cue> keySounds;
+    auto fightAtTable=[&](auto aimAt) {
+        float closest=1e4f;
+        for(auto& e:game.enemies)if(e.health>0) {
+            auto h=game.head(e),eye=game.camera.eye;
+            float d=hypot(hypot(h[0]-eye[0],h[1]-eye[1]),h[2]-eye[2]);
+            if(d>=closest || d>380 || d<1)continue;
+            auto dir=h;
+            for(int j=0;j<3;j++)dir[j]=(h[j]-eye[j])/d;
+            if(game.player.trace(eye,dir,d)<d-6)continue;
+            closest=d;aimAt(h);
+        }
+        // Keep ammunition for the next portal. Use the knife at close
+        // range during a reload, and avoid firing into the stage walls.
+        bool knife=closest<63 && (game.reload>0 || !game.mag);
+        match.update(1.f/60,{.fire=!knife && closest<380,.reload=closest>380 && game.mag<4,.melee=knife});
+    };
     for(int i=0;i<1700 && game.health;i++) {
         for(auto cue:game.sounds)
             if(cue==Cue::ritualStart || cue==Cue::ritualEnd || cue==Cue::ritualDeath ||
@@ -310,20 +326,7 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
             sound.ambience(0);
             match.start();
         }
-        float closest=1e4f;
-        for(auto& e:game.enemies)if(e.health>0) {
-            auto h=game.head(e),eye=game.camera.eye;
-            float d=hypot(hypot(h[0]-eye[0],h[1]-eye[1]),h[2]-eye[2]);
-            if(d>=closest || d>380 || d<1)continue;
-            auto dir=h;
-            for(int j=0;j<3;j++)dir[j]=(h[j]-eye[j])/d;
-            if(game.player.trace(eye,dir,d)<d-6)continue;
-            closest=d;facePoint(h);
-        }
-        // Keep ammunition for the next portal. Use the knife at close
-        // range during a reload, and avoid firing into the stage walls.
-        bool knife=closest<63 && (game.reload>0 || !game.mag);
-        match.update(1.f/60,{.fire=!knife && closest<380,.reload=closest>380 && game.mag<4,.melee=knife});
+        fightAtTable(facePoint);
     }
     facePoint(game.map.ritualTrigger);
     cout<<"Ritual "<<ritual.event<<" progress "<<ritual.progress<<" HP "<<game.health
@@ -332,7 +335,7 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
           game.flags.contains("ritual_magician_complete") && !game.flags.contains("ritual_in_progress"),
           "Missing ritual reward");
     match.update(1.f/60,{.interact=true});
-    check(game.hasWorm && !ritual.relic && !game.atMagicianTable() && game.ritualLoopSound()==Cue::count,
+    check(game.hasWorm && !ritual.relic && !game.atMagicianTable() && game.ritualLoopSound()==t7::Cue::count,
           "Gateworm collection failed");
     check(keySounds==std::vector<Cue>{Cue::ritualStart,Cue::ritualEnd,Cue::ritualDeath,Cue::keyRecombine,Cue::keyPoof},
           "Incorrect key sequence");
@@ -743,6 +746,35 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     check(!game.hasBadge && game.badgePlaced && game.flags.contains("ritual_detective_ready") &&
           game.scripts.badge.ritualState==1 && game.scripts.crane.ritualState==0,"Badge registration failed");
     draw("ruby-badge");
+    check(game.tableAction()==9,"Detective ritual skipped the key requirement");
+    // The route starts in Canals practice. Supply the key from the
+    // separately exercised Starting Alley pickup for the defense test.
+    game.hasKey=true;
+    match.update(1.f/60,{.interact=true});
+    auto& detective=game.scripts.detectiveRitual;
+    check(detective.active && !game.hasKey && game.inRitualRoom(),"Ruby Rabbit defense failed to start");
+    for(int i=0;i<1700 && game.health;i++) {
+        if(i==380 || i==1270 || i==1650) {
+            auto p=game.map.detectiveTrigger;
+            if(i!=1650)p[2]+=83;
+            face(p);draw(i==380?"ruby-partner":i==1270?"ruby-end":"ruby-worm");
+        }
+        fightAtTable(face);
+    }
+    face(game.map.detectiveTrigger);
+    cout<<"Ruby Rabbit "<<detective.event<<" "<<detective.progress<<" HP "<<game.health
+        <<" kills "<<game.kills<<endl;
+    check(game.health && detective.complete && detective.relic && game.hasKey && game.tableAction()==8 &&
+          game.flags.contains("ritual_detective_complete") && !game.scripts.ritual.complete,
+          "Missing detective reward");
+    // Returning for this reward after visiting the other room must
+    // still play the local sound, and taking it must stop the loop.
+    game.scripts.currentSite=t7::MapProgram::Site::Magician;
+    check(game.ritualLoopSound()==t7::Cue::wormLoop,"Silent detective reward after changing sites");
+    match.update(1.f/60,{.interact=true});
+    check(game.hasDetectiveWorm && !game.hasWorm && !detective.relic && !game.tableAction() &&
+          game.ritualLoopSound()==t7::Cue::count,
+          "Wrong detective Gateworm inventory");
     cout<<"PASS Ruby Rabbit grapple, two flights down, stair release, human climb and badge placement"<<endl;
     game.selectDistrict(0);match.screen=Screen::playing;
     game.reset();
