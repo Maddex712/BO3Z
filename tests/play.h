@@ -645,36 +645,38 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     }
     check(reached && hits==5,"Gate crossing or district pursuit failed");
     cout<<"PASS Junction purchase, five district starts and pursuit"<<endl;
-    // Isolate the Canals mechanism using three grounded test positions.
-    // The paid route into the district runs separately above.
+    // Start at the upper Canals basin. From here the entire route uses
+    // normal player inputs, including the turn at the foot of the stairs.
     game.selectDistrict(2);match.screen=Screen::playing;game.reset();
-    auto standAt=[&](t7::Vec p) {
-        check(game.player.stand(p),"No floor for Canals test");
-        game.player.reset(p);game.camera.eye=game.player.eye();
-    };
-    standAt({1954.58f,-1902.09f,257});face({1965,-1843,290});
+    t7::Vec basinFloor{1954.58f,-1902.09f,257};
+    check(game.player.stand(basinFloor),"No floor at Canals basin");
+    game.player.reset(basinFloor);game.camera.eye=game.player.eye();face({1965,-1843,290});
     match.update(1.f/60,{.interact=true});
     for(int j=0;j<50;j++)match.update(1.f/60,{});
-    standAt({1939,-2180,104});face(game.map.boxes.at(9).light);
+    walkTo(2140,-1950);walkTo(2200,-2490);walkTo(1910,-2480);walkTo(1910,-2350);
+    walkTo(1675,-2350);walkTo(1580,-2445);walkTo(1480,-2420);
+    walkTo(1667,-2238);walkTo(1845,-2238);walkTo(1939,-2180);
+    face(game.map.boxes.at(9).light);
     check(game.beast && game.shockTarget()==9,"Canals switch unreachable");
     draw("canals-switch");
     match.update(1.f/60,{.fire=true});
     auto& grate=game.scripts.grate;
     check(grate.started>0 && game.flags.contains(grate.signal),"No Canals signal");
-    standAt({1360,-3496,104});face(game.map.canalOrigin);
     auto clearance=[&](){return game.player.trace({1440,-3490,132},{1,0,0},50);};
     check(abs(clearance()-16)<.01f,"Missing closed grate");
-    draw("canals-closed");
     for(int j=0;j<30;j++)match.update(1.f/60,{});
     float halfway=grate.offset(game.elapsed);
     match.pause();
     for(int j=0;j<90;j++)match.update(1.f/60,{});
     check(abs(halfway+32)<.1f && grate.offset(game.elapsed)==halfway,"Grate moved during pause");
     match.start();
-    for(int j=0;j<32;j++)match.update(1.f/60,{});
-    check(grate.offset(game.elapsed)==-64 && clearance()>25,"Canals opening blocked");
+    walkTo(1845,-2238);walkTo(1667,-2238);walkTo(1480,-2420);
+    walkTo(1280,-2630);walkTo(1210,-2800);walkTo(1320,-2940);walkTo(1360,-3496);
+    face(game.map.canalOrigin);
+    check(game.beast && game.player.grounded() && abs(game.player.feet()[2]-104)<2 &&
+          grate.offset(game.elapsed)==-64 && clearance()>25,"Canals opening blocked");
     draw("canals-open");
-    cout<<"PASS Canals Beast shock, pause, grate motion and clearance"<<endl;
+    cout<<"PASS Canals basin, stairs, shock, pause and crate in one charge at "<<game.elapsed<<" s"<<endl;
     game.selectDistrict(0);match.screen=Screen::playing;
     game.reset();
     check(game.scripts.waits.size()==3 && game.scripts.instructions==game.map.program.instructions &&
