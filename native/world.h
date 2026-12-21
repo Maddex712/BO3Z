@@ -25,16 +25,35 @@ struct Material {
     Vec tint{1,1,1};
 };
 struct Brush { Vec lo,hi; std::vector<Vec> rim; };
+struct Skin {
+    std::array<uint8_t,4> weights;
+    std::array<uint16_t,4> joints;
+};
+struct Model {
+    std::vector<WorldVertex> vertices;
+    std::vector<uint32_t> indices;
+    std::vector<Skin> skin;
+    std::vector<unsigned> counts;
+    std::vector<int> images;
+};
 struct World {
     std::vector<WorldVertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<Surface> surfaces;
     std::vector<Material> materials;
     std::vector<Vec> spawns;
+    std::vector<Vec> entrances;
+    std::array<Model,2> bodies,heads;
+    Model revolver,hands;
+    Model burst;
+    Vec wallBuy{};
+    int chalk=-1;
+    int metal=-1;
     std::vector<Transform> transforms;
     std::vector<Brush> brushes;
     unsigned fixedTriangles{},fixedSurfaces{},nearby{},placed{};
     unsigned checkedSurfaces{};
 };
 World loadZod(int fd,const Catalog& packages,unsigned imageCount);
+void loadWallBuy(World&,int coreFd,Catalog& packages,unsigned imageCount);
 }

@@ -32,6 +32,7 @@ struct ScriptStats {
 struct ProgramInfo { ScriptStats server, client; };
 // Caller retains fd. Only the patch's uncompressed block is live during each call.
 void streamPatch(int fd,const std::function<void(std::span<const uint8_t>)>& consume);
+void readCore(int fd,size_t offset,std::span<uint8_t> dest);
 class Scripts {
     struct Impl;
     std::unique_ptr<Impl> impl;
@@ -51,6 +52,7 @@ public:
     ~Catalog();
     void mount(std::string name,int fd);
     MapInfo select(const std::string& package);
+    unsigned addImages(const std::string& package,const std::string& prefix);
     Texture image(unsigned index) const;
     // Return a reference into the current package. Invalid after select().
     const std::string& imageName(unsigned index) const;

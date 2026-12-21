@@ -89,7 +89,39 @@ struct Walker::Impl {
             }
         }
     }
-    void refresh() {
+    float trace(Vec start,Vec d,float range) const {
+        auto cross=[](Vec a,Vec b)->Vec {
+            return {a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],det(a,b)};
+        };
+        auto dot=[](Vec a,Vec b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];};
+        auto test=[&](Ref ref) {
+            auto [a,b,c]=triangle(ref);
+            auto u=sub(b,a),v=sub(c,a),h=cross(d,v);
+            float denom=dot(u,h);
+            if(abs(denom)<1e-6f) return;
+            auto t=sub(start,a);
+            float s=dot(t,h)/denom;
+            if(s<0 || s>1) return;
+            auto q=cross(t,u);
+            float b2=dot(d,q)/denom;
+            if(b2<0 || s+b2>1) return;
+            float distance=dot(v,q)/denom;
+            if(distance>.001f && distance<range) range=distance;
+        };
+        for(auto r:wide) test(r);
+        uint64_t previous=0;
+        // Each grid cell includes a 32-unit apron, so a stride <=32 cannot
+        // miss a triangle at a corner or at the endpoint.
+        for(float t=0;t<=range;t+=32) {
+            auto k=key(cell(start[0]+d[0]*t),cell(start[1]+d[1]*t));
+            if(t && previous==k) continue;
+            previous=k;
+            auto it=grid.find(k);
+            if(it!=grid.end()) for(auto ref:it->second) test(ref);
+        }
+        return range;
+    }
+    void refresh(Vec pos) {
         if(cache && abs(pos[0]-anchor[0])<12 && abs(pos[1]-anchor[1])<12 &&
            abs(pos[2]-anchor[2])<32) return;
         local.clear();
@@ -153,7 +185,7 @@ struct Walker::Impl {
     void reset(Vec start) {
         pos=spawn=start;
         cache=false;
-        refresh();
+        refresh(pos);
         float floorZ=level(pos,pos[2]-64,pos[2]+2,true);
         if(floorZ<-99999) throw runtime_error("No walkable floor under spawn");
         pos[2]=floorZ;
@@ -161,7 +193,7 @@ struct Walker::Impl {
         vz=0;remainder=0;
     }
     void advance(float vx,float vy) {
-        refresh();
+        refresh(pos);
         Vec next=pos;
         next[0]+=vx*tick;next[1]+=vy*tick;
         float lift=grounded?step:0;
@@ -194,6 +226,17 @@ void Walker::reset(Vec p){impl->reset(p);}
 Vec Walker::feet() const{return impl->pos;}
 Vec Walker::eye() const{auto p=feet();p[2]+=60;return p;}
 bool Walker::grounded() const{return impl->grounded;}
+float Walker::trace(Vec p,Vec d,float range) const{return impl->trace(p,d,range);}
+bool Walker::stand(Vec& p) {
+    impl->refresh(p);
+    auto q=p;
+    q[2]=impl->level(p,p[2]-24,p[2]+step,true);
+    if(q[2]<p[2]-24 || impl->level(q,q[2]+step,q[2]+height,false)<q[2]+height) return false;
+    impl->slide(q,q[2]+step+.05f);
+    if(hypot(q[0]-p[0],q[1]-p[1])>.5f) return false;
+    p=q;
+    return true;
+}
 void Walker::move(float seconds,float vx,float vy,bool jump) {
     if(jump && impl->grounded){impl->vz=255;impl->grounded=false;}
     impl->remainder+=clamp(seconds,0.f,.25f);

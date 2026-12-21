@@ -10,6 +10,9 @@ public:
     Vec feet() const;
     Vec eye() const;
     bool grounded() const;
+    // Queries use the same solid triangles and brush hulls as the player.
+    float trace(Vec start,Vec unitDirection,float range) const;
+    bool stand(Vec& feet);
     void reset(Vec spawn);
     void move(float seconds,float vx,float vy,bool jump=false);
 };

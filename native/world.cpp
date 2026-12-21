@@ -35,7 +35,7 @@ struct Region {
     string_view view() const {return {reinterpret_cast<const char*>(data.data()),data.size()};}
 };
 
-vector<Vec> starts(string_view text) {
+vector<Vec> starts(string_view text,vector<Vec>& entrances,Vec& wallBuy) {
     check(text.starts_with("maps/zm/zm_zod.d3dbsp"),"Wrong zone or unsupported zm_zod revision");
     text.remove_prefix(22);
     text=text.substr(0,text.find('\0'));
@@ -45,13 +45,17 @@ vector<Vec> starts(string_view text) {
         if(end==string_view::npos) break;
         auto item=text.substr(0,end);
         text.remove_prefix(end+1);
-        if(item.find("\"targetname\" \"initial_spawn_points\"")==string_view::npos) continue;
+        bool enemy=item.find("\"targetname\" \"zone_start_spawners\"")!=string_view::npos &&
+                   item.find("\"script_noteworthy\" \"spawn_location\"")!=string_view::npos;
+        bool burst=item.find("\"zombie_weapon_upgrade\" \"pistol_burst\"")!=string_view::npos;
+        if(!enemy && !burst && item.find("\"targetname\" \"initial_spawn_points\"")==string_view::npos) continue;
         auto p=item.find("\"origin\" \"");
         Vec v{};
         check(p!=string_view::npos && sscanf(string(item.substr(p+10,96)).c_str(),"%f %f %f",
               &v[0],&v[1],&v[2])==3,"Missing spawn coordinates");
         for(float x:v) check(isfinite(x) && abs(x)<50000,"Invalid spawn coordinates");
-        out.push_back(v);
+        if(burst)wallBuy=v;
+        else (enemy?entrances:out).push_back(v);
     }
     check(out.size()==4,"Unexpected initial spawn count");
     return out;
@@ -287,8 +291,9 @@ float halfFloat(uint16_t bits) {
     return ldexp(float((bits&1023)+(e?1024:0)),(e?e:1)-25)*(bits&32768?-1:1);
 }
 
-Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const Images& images) {
-    auto name=r.view().substr(p-modelStart,161);
+Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const Images& images,
+                vector<Skin>* skin=nullptr) {
+    auto name=r.view().substr(p-r.base,161);
     size_t length=name.find('\0');
     if(length==string_view::npos) return {};
     name=name.substr(0,length);
@@ -329,6 +334,19 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
         }
     }
     if(indices.size()!=count || w.vertices.size()+n>4000000) return {};
+    if(skin) {
+        static_assert(sizeof(Skin)==12);
+        unsigned offset=field(40);
+        check(field(8)==n && offset>=attrs+16*n && offset+12ull*n<=size,"Bad bone stream");
+        skin->resize(n);
+        for(unsigned i=0;i<n;++i) {
+            auto& s=skin->at(i);
+            s=payload.get<Skin>(offset+i*12);
+            int sum=0;
+            for(auto weight:s.weights) sum+=weight;
+            check(sum==255,"Unsupported skin weights");
+        }
+    }
     Prop prop{unsigned(w.indices.size()),count,unsigned(w.materials.size()),
               {1e6f,1e6f,1e6f},{-1e6f,-1e6f,-1e6f},std::move(counts)};
     vector<WorldVertex> points(n);
@@ -355,6 +373,48 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
     w.vertices.insert(w.vertices.end(),points.begin(),points.end());
     w.indices.insert(w.indices.end(),indices.begin(),indices.end());
     return prop;
+}
+
+// High detail actor LODs in the supported zm_zod revision. Image order is
+// inferred from the material names and the body parts covered by each draw.
+void actors(World& w,const Region& r,const Region& body,const Region& pistol,const Region& hands,
+            const Catalog& packages,unsigned count) {
+    Images images;
+    for(unsigned i=0;i<count;i++) {
+        auto [it,added]=images.emplace(packages.imageName(i),i);
+        if(!added && packages.imagePixels(i)>packages.imagePixels(it->second)) it->second=i;
+    }
+    auto read=[&](Model& m,const Region& data,size_t at,string_view prefix,
+                  initializer_list<string> maps) {
+        check(data.view().substr(at-data.base).starts_with(prefix),"Actor LOD mismatch");
+        World tmp;
+        auto prop=decodeProp(tmp,data,at,packages,images,&m.skin);
+        check(prop.counts.size()==maps.size() && prop.count,"Invalid actor parts");
+        m.counts=std::move(prop.counts);
+        m.vertices=std::move(tmp.vertices);
+        m.indices=std::move(tmp.indices);
+        for(auto& name:maps) {
+            if(name=="eyes") {m.images.push_back(-1);continue;}
+            // The speed loader has only specular, gloss, normal and occlusion maps.
+            string key=(name.starts_with("i_") || name.starts_with("viewarm_"))?name:"i_c_zom_zod_zombie_"+name;
+            key+=name.ends_with("_loader")?"_s":"_c";
+            if(!images.contains(key)) throw runtime_error("Missing actor image "+key);
+            m.images.push_back(images.at(key));
+        }
+    };
+    read(w.bodies[0],body,0xecdb1a4,"c_zom_zod_zombie_body1_lod",
+         {"arms","tanktop","pants","flesh","shoes"});
+    read(w.bodies[1],r,0xc86e2dd,"c_zom_zod_zombie_body2_lod",
+         {"arms","pants_skin1","flesh","shoes","shirt","i_c_t7_zom_zod_zombie_vest"});
+    read(w.heads[0],r,0xc8757d8,"c_zom_zod_zombie_head1_lod",
+         {"head_1","head_1","head_1","eyes"});
+    read(w.heads[1],r,0xc884b3f,"c_zom_zod_zombie_head2_lod",
+         {"head_2","eyes","head_2","head_2"});
+    read(w.revolver,pistol,0x7cab4cd,"wpn_t7_zmb_zod_revolver38_view",
+         {"i_wpn_t7_zmb_zod_revolver38","i_wpn_t7_zmb_zod_revolver38_loader"});
+    w.metal=images.at("i_wpn_t7_zmb_zod_revolver38_s");
+    read(w.hands,hands,0x5cf9440,"c_zom_reporter_viewhands",
+         {"viewarm_zom_reporter","viewarm_zom_reporter"});
 }
 
 void placeProps(World& w,const Region& dir,const Region& models,const Region& placements,
@@ -521,14 +581,41 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
 }
 }
 
+void loadWallBuy(World& w,int fd,Catalog& packages,unsigned imageCount) {
+    Region core(0x19a45000,0x19a46000);
+    readCore(fd,core.base,core.data);
+    constexpr size_t at=0x19a45185;
+    check(core.view().substr(at-core.base).starts_with("wpn_t7_pistol_triton_view"),"Missing burst pistol");
+    World tmp;
+    auto& m=w.burst;
+    auto prop=decodeProp(tmp,core,at,packages,{},&m.skin);
+    check(prop.counts.size()==13,"Unsupported burst pistol layout");
+    m.vertices=std::move(tmp.vertices);
+    m.indices=std::move(tmp.indices);
+    m.counts=std::move(prop.counts);
+    unsigned end=packages.addImages("core_common","i_wpn_t7_pistol_triton_base_");
+    Images images;
+    for(unsigned i=0;i<end;i++) {
+        auto& name=packages.imageName(i);
+        if(i<imageCount && name!="i_t7_zm_chalk_buy_triton_c") continue;
+        auto [it,added]=images.emplace(name,i);
+        if(!added && packages.imagePixels(i)>packages.imagePixels(it->second)) it->second=i;
+    }
+    w.chalk=images.at("i_t7_zm_chalk_buy_triton_c");
+    for(auto part:{"body_c","hammer_s","trigger_c","mount_c","body_c","sights_c","slide_c",
+                   "body_c","decals_c","slide_c","slide_c","slide_c","sights_c"})
+        m.images.push_back(images.at(string("i_wpn_t7_pistol_triton_base_")+part));
+}
+
 World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region entities(entity,entity+1300000),metadata(mats,header+1024),mesh(xyz,finish);
     Region dir(directoryStart,directoryStart+44967*16),models(modelStart,lastModel+392),
            placements(finish,finish+placementCount*152);
-    Region clip(brushVerts,brushEnd);
+    Region clip(brushVerts,brushEnd),characters(0xc86e000,0xc886000),pistol(0x7cab000,0x7cac000);
+    Region body(0xecdb000,0xecdc000),hands(0x5cf9000,0x5cfa000);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&hands}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -538,7 +625,8 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
           field(0x254)==vertices*12 && field(0x268)==vertices*20 &&
           mesh.get<uint32_t>(elements+indices*2+56)==fixed,"Unsupported zm_zod geometry layout");
     World world;
-    world.spawns=starts(entities.view());
+    world.spawns=starts(entities.view(),world.entrances,world.wallBuy);
+    actors(world,characters,body,pistol,hands,packages,imageCount);
     vector<uint64_t> aliases;
     world.materials=materials(metadata,packages,imageCount,aliases);
     world.vertices.resize(vertices);

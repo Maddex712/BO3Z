@@ -20,6 +20,11 @@ int main() try {
     box(w,{-30,60,78},{30,120,100});
     Walker player(w);
     near(player.feet()[2],0,"spawn");
+    near(player.trace(player.eye(),{1,0,0},200),80,"bullet stops at wall");
+    near(player.trace(player.eye(),{0,-1,0},200),200,"clear shot");
+    Vec inside{77,0,0},platform{-80,0,0};
+    if(player.stand(inside) || !player.stand(platform)) throw std::runtime_error("Bad AI clearance");
+    near(platform[2],12,"navigation floor");
     player.move(.25f,330,0);
     near(player.feet()[0],66,"thin wall");
     player.move(.25f,180,150);

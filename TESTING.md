@@ -24,18 +24,33 @@ The test scans the top level of the supplied folder. Keep the shared XPAKs and t
 
 The world loader currently supports the observed Steam build 24784313 version of `zm_zod.ff`. It checks the header, array sizes and bounds before drawing. Other revisions may fail these checks. Keep the complete local Zombies zone folder available, including shared packages.
 
-On Linux or WSLg, add SDL2 and libpng development headers to the PC prerequisites. The first run compiles the viewer. Subsequent runs reuse it when its source has not changed.
+On Linux or WSLg, add SDL2, FreeType and libpng development headers, pkg-config, and either fonts-urw-base35 or fonts-dejavu-core. The first run compiles the viewer. Subsequent runs reuse it when its source has not changed. Solo also reads `core_common.ff` and `core_common.xpak` for the burst pistol.
 
 ```bash
 zone="/path/to/Call of Duty Black Ops III/zone"
 bash tests/viewer.sh "$zone"
 ```
 
-Walk with WASD, look with the mouse, hold left Shift to sprint and press Space to jump. Keys 1 through 4 return to the four initial spawns. F switches to a free camera with Q and E for descent and ascent. Press F again to resume walking from the last position on foot. T toggles textures and Esc closes the viewer.
+Click or press Enter to start. Use WASD and the mouse, hold left Shift to sprint and press Space to jump.
+
+| Solo action | Control |
+| --- | --- |
+| Fire, aim, reload | Left click, hold right click, R |
+| Melee | V |
+| Buy the RK5 or refill it | Face the chalk on the right wall beyond the truck and press E |
+| Switch weapons after purchase | Q or mouse wheel |
+| Buy reserve ammo for the current weapon | B, costs 500 points |
+| Pause, resume or exit | Esc pauses. Enter or click resumes. Esc in a menu exits |
+| Restart after death | Enter |
+
+Rounds continue while you survive. Moving outside the alley for four seconds returns you to spawn. Pressing Tab from a menu resets the match and opens exploration mode. Keys 1 through 4 return to the initial spawns in that mode. F switches to a free camera with Q and E for descent and ascent. T toggles textures. Tab returns to the solo menu.
 
 Props and local shadows stay anchored to the first spawn. Some obstacles still lack collision. A guard prevents movement over gaps with no supporting surface within 90 units below the player, which can also block intentional drops.
 
 ```bash
+# Test solo combat, weapons, death, restart and SDL events in a hidden window
+SDL_AUDIODRIVER=dummy bash tests/viewer.sh "$zone" --solo-test
+
 # Test four starts, jumps, landings, 16 walking routes and the truck approach without a display
 bash tests/viewer.sh "$zone" --walk-test
 
@@ -46,7 +61,7 @@ bash tests/viewer.sh "$zone" --smoke
 bash tests/viewer.sh "$zone" ../build/bo3z/linux/zod
 ```
 
-Use a dedicated output directory. The capture run replaces view0.png through view5.png in it. Keep captured game imagery local.
+Use a dedicated output directory. The capture run replaces view0.png through view5.png in it. Setting `BO3Z_SOLO_CAPTURE` to a dedicated directory also saves named frames during `--solo-test`. Keep captured game imagery local.
 
 Check the renderer name printed at startup. If WSLg selects llvmpipe on an NVIDIA system with Mesa's D3D12 driver installed, the following settings were used for the GPU test.
 
@@ -65,7 +80,7 @@ python -B build.py --arm-test
 python -B build.py --pc-emulator
 ```
 
-The first command builds the ARM64 Asset Lab APK, standalone probe and a static CPU test. The world loader is in the CPU test and the scene renderer is compile-checked by the NDK. The interactive world viewer currently runs only on PC. The second command puts the x86_64 APK and probe in a separate subdirectory. Neither command installs anything.
+The first command builds the ARM64 Asset Lab APK, standalone probe and a static CPU test. The CPU test loads the map and actors. The NDK also compiles the solo simulation and renderer. The interactive match currently runs only on PC. The second command puts the x86_64 APK and probe in a separate subdirectory. Neither command installs anything.
 
 ## Compare CPUs on the PC
 

@@ -1,5 +1,26 @@
 # Progress log
 
+## 2026-12-20 • First playable solo rounds on PC
+
+**Shadows of Evil now opens at a solo start screen.** Survive in the starting alley with the Bloodhound, buy the RK5 from the chalk outline on the right wall beyond the truck, or use Tab from a menu to explore. The prototype runs locally in C++ with SDL2 and OpenGL ES 3. [Setup and controls](TESTING.md#shadows-of-evil-viewer)
+
+### What comes from the Steam installation
+
+- The local map supplies the environment, initial player positions, four enemy entrance markers and the burst pistol purchase location. The geometry and images for two bodies, two heads, first-person hands, the Bloodhound, the RK5 and the chalk outline come from local map and shared packages. The seven models contain 52,291 vertices.
+- The renderer uses the original skin weights for the zombie bodies. New procedural poses animate walking, swiping, flinching, falling, aiming and reloading. Several material assignments are inferred. The hands and fallen bodies can intersect other geometry.
+
+### What the prototype implements
+
+- A 60 Hz simulation handles hits, headshots, melee, points, ammo, reloading, buying and switching weapons, damage, recovery, round transitions and restarting. Shot traces test the collision geometry. Sound cues are synthesized locally.
+- Enemies follow a shortest path to the player on an alley grid. The four markers behind the barricades project to three distinct reachable entry points. Moving beyond the grid for four seconds returns the player to the spawn.
+- The original scripts, animations, sound banks and exact round balance are still missing. Doors, the wider districts, quests, perks and special enemies remain future work. Only PC has the interactive match. The Android app remains an asset inspector.
+
+### PC verification
+
+The hidden-window test used normal input commands to finish two rounds with 14 kills and enter round 3. Separate routes tested pause and resume, an idle death, pursuit after moving and jumping, restart, emptying and reloading the cylinder, buying ammo, walking to the RK5 wall, firing a three-shot burst and switching both ways. SDL event injection checked the menu, mouse look, firing, jumping, reloading and pausing. The test used dummy audio for the mixer. Audible output and physical input have not been evaluated.
+
+Three 120-frame samples of the combat view averaged 53.0, 48.5 and 61.3 FPS at 1280 × 720 in hidden WSLg windows on an RTX 5090. The second ran during other checks. These short samples do not establish sustained performance. The desktop and emulated ARM64 CPU tests agreed on the geometry fingerprint including the actor vertices, skin weights and indices. The 16 walking routes, truck approach and all ten Zombies archive checks passed.
+
 ## 2026-12-20 • Walking the Shadows of Evil starting alley
 
 The PC viewer now starts on foot. A 120 Hz movement loop handles gravity, sliding, steps, jumps and head clearance. The loader reads 56,833 collision brushes and 467,002 points. It accepts 33,609 vertical prisms whose upper and lower outlines and bounds agree. The solid and player clip flags are inferred. The walker also checks triangles from the static map and selected props.

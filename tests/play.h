@@ -1,0 +1,148 @@
+#pragma once
+#include "actors.h"
+#include "hud.h"
+#include "sound.h"
+#include <cstdlib>
+
+// The same start, pause, restart and combat state transitions are used in the
+// interactive loop and the deterministic local integration run.
+struct Match {
+    t7::Solo game;
+    Screen screen=Screen::ready;
+    bool explore=false;
+    Match(t7::Walker& player,const t7::World& w):game(player,w){}
+    void start(){
+        if(screen!=Screen::paused) game.reset();
+        screen=Screen::playing;
+    }
+    void pause(){if(screen==Screen::playing)screen=Screen::paused;}
+    void update(float dt,t7::Input in) {
+        if(screen==Screen::playing)game.advance(dt,in);
+        if(!game.health)screen=Screen::dead;
+    }
+};
+inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& actors,Hud& hud) {
+    auto& game=match.game;
+    Sound sound(SDL_GetCurrentAudioDriver()!=nullptr ||
+                (getenv("SDL_AUDIODRIVER") && string_view(getenv("SDL_AUDIODRIVER"))=="dummy"));
+    auto check=[](bool valid,const char* why){if(!valid)throw runtime_error(why);};
+    constexpr int w=1280,h=720;
+    auto draw=[&](string name){
+        actors.draw(scene,game,w,h);
+        hud.draw(game,match.screen,w,h);
+        auto pixels=readback(w,h);
+        if(const char* dir=getenv("BO3Z_SOLO_CAPTURE")) {
+            fs::create_directories(dir);
+            save((fs::path(dir)/(name+".png")).string(),pixels,w,h);
+        }
+        SDL_GL_SwapWindow(display.window);
+        return pixels;
+    };
+    cout<<"Navigation "<<game.nodes()<<" cells, "<<game.entryPoints().size()<<" alley entrances"<<endl;
+    auto title=draw("ready");
+    match.start();
+    auto spawn=draw("spawn");
+    check(spawn!=title,"Start screen did not clear");
+    for(int i=0;i<480;i++) match.update(1.f/60,{});
+    check(game.alive()>=2 && game.health==100,"Spawn pacing failed");
+    auto wave=draw("wave");
+    check(spawn!=wave,"Missing enemy draw");
+    match.pause();
+    float now=game.elapsed;
+    for(int i=0;i<60;i++)match.update(1.f/60,{.fire=true});
+    check(now==game.elapsed && game.mag==8,"Simulation advanced during pause");
+    match.start();
+    check(draw("resume")==wave,"Resume changed the scene");
+    for(int i=0;i<1200 && game.health;i++)match.update(1.f/60,{});
+    check(match.screen==Screen::dead,"No damage from idle route");
+    draw("dead");
+    match.start();
+    check(game.health==100 && game.alive()==0 && game.points==500 && game.kills==0 && game.mag==8 &&
+          game.reserve==32 && game.round==1 && draw("restart")==spawn,"Restart did not restore spawn");
+    cout<<"PASS enemy approach, pause, damage, death and restart"<<endl;
+    float worldStart=game.camera.eye[0];
+    for(int i=0;i<110;i++)match.update(1.f/60,{.forward=1,.jump=i==35});
+    check(game.camera.eye[0]>worldStart+260 && game.player.grounded(),"Walk and jump in combat failed");
+    for(int i=0;i<1450 && game.health;++i)match.update(1.f/60,{});
+    check(match.screen==Screen::dead,"Enemies lost the moving player");
+    match.start();
+    cout<<"PASS pursuit after moving and jumping down the alley"<<endl;
+    match.update(1.f/60,{.interact=true});
+    check(!game.ownsBurst && game.points==500,"Wall buy available across the street");
+    for(int i=0;i<146;i++)match.update(1.f/60,{.forward=1});
+    game.camera.yaw=-1.5707963f;
+    for(int i=0;i<28;i++)match.update(1.f/60,{.forward=1});
+    check(game.atWall(),"Cannot reach the RK5");
+    draw("wall");
+    match.update(1.f/60,{.interact=true});
+    check(game.burst && game.mag==15 && !game.points,"RK5 purchase failed");
+    game.camera.yaw=0;
+    for(int i=0;i<20;i++)match.update(1.f/60,{});
+    draw("rk5");
+    for(int i=0;i<30;i++)match.update(1.f/60,{.fire=i==0});
+    check(game.mag==12,"Burst did not fire three shots");
+    match.update(1.f/60,{.swapGun=true});
+    check(!game.burst && game.mag==8 && game.reserve==32,"Lost holstered pistol");
+    for(int i=0;i<20;i++)match.update(1.f/60,{});
+    match.update(1.f/60,{.swapGun=true});
+    check(game.burst && game.mag==12 && game.reserve==120,"Lost RK5 ammo");
+    game.reset();
+    cout<<"PASS walk to wall, purchase RK5, fire a burst and switch both ways"<<endl;
+    // Fire into the sky until auto-reload, then purchase and spend ammo.
+    game.camera.pitch=1.25f;
+    for(int i=0;i<96;i++)match.update(1.f/60,{.fire=i%12==0});
+    check(game.mag==0 && game.reload>0 && game.kills==0,"Empty cylinder did not reload");
+    for(int i=0;i<110;i++)match.update(1.f/60,{});
+    check(game.mag==8 && game.reserve==24,"Reload accounting failed");
+    match.update(1.f/60,{.supply=true});
+    check(game.points==0 && game.reserve==64,"Supply purchase failed");
+    match.update(1.f/60,{.supply=true});
+    check(game.points==0 && game.reserve==64,"Duplicate purchase");
+    cout<<"PASS firing, empty cylinder, auto-reload and supply purchase"<<endl;
+    // The bot changes only look direction and controls. No position edits,
+    // health overrides, spawned targets or scripted kills.
+    bool slash=false,killed=false,reloaded=false;
+    game.camera.pitch=0;
+    for(int frame=0;frame<3600 && game.round<3 && game.health;frame++) {
+        t7::Input in;
+        float best=1e6f;
+        for(auto& e:game.enemies) if(e.health>0) {
+            auto eye=game.camera.eye;
+            float x=e.feet[0]-eye[0],y=e.feet[1]-eye[1],z=e.feet[2]+(game.round==1?47:65)-eye[2];
+            float d=hypot(x,y);
+            if(d>=best)continue;
+            best=d;
+            game.camera.yaw=atan2(y,x);game.camera.pitch=atan2(z,d);
+        }
+        if(!game.kills) in.melee=best<49 && !game.knife;
+        else if(best<280) {
+            in.aim=best>125;
+            in.fire=frame%13==0;
+        } else in.reload=game.mag<6;
+        int before=game.kills;
+        match.update(1.f/60,in);
+        sound.play(game);
+        if(game.kills>before && in.melee)slash=true;
+        if(game.kills>before && in.fire && !killed){draw("kill");killed=true;}
+        if(game.reload>.7f && game.reload<.81f && !reloaded){draw("reload");reloaded=true;}
+        if(frame%240==0)cout<<"t "<<int(game.elapsed)<<" round "<<game.round<<" hp "<<game.health
+             <<" enemies "<<game.alive()<<" kills "<<game.kills<<" ammo "<<game.mag<<"/"<<game.reserve<<endl;
+    }
+    check(game.round==3 && game.kills==14 && game.health>0 && killed && slash && reloaded,
+          "Combat route did not complete two rounds with melee, reload and gun kills");
+    draw("third");
+    cout<<"PASS round 3, "<<game.kills<<" kills, "<<game.points<<" points, "<<game.health<<" HP"<<endl;
+    game.reset();
+    for(int i=0;i<450;++i)match.update(1.f/60,{});
+    glFinish();
+    auto start=SDL_GetPerformanceCounter();
+    for(int i=0;i<120;++i) {
+        match.update(1.f/60,{.right=i<30?.25f:0});
+        actors.draw(scene,game,w,h);
+        hud.draw(game,match.screen,w,h);
+        SDL_GL_SwapWindow(display.window);
+    }
+    glFinish();
+    double time=double(SDL_GetPerformanceCounter()-start)/SDL_GetPerformanceFrequency();
+    cout<<"120 combat frames at "<<120/time<<" FPS (hidden 1280x720)"<<endl;
+}

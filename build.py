@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(dir=out) as work:
     cxx = [ndk/"clang++.exe", *common, "-std=c++20", "-Wall", "-Wextra", "-Werror",
            "-isystem", "third_party"]
     run(ndk/"clang.exe", *common, "-c", "third_party/lz4/lz4.c", "-o", tmp/"lz4.o")
-    for name in ("zone", "draw", "scripts", "world", "scene", "walk"):
+    for name in ("zone", "draw", "scripts", "world", "scene", "walk", "solo", "actors"):
         run(*cxx, "-c", f"native/{name}.cpp", "-o", tmp/f"{name}.o")
     if options.arm_test:
         run(*cxx, "-static", "-DBO3Z_CPU_ONLY", "-I", "native", "tests/steam.cpp",

@@ -170,6 +170,7 @@ int main(int argc,char** argv) try {
         cout<<" candidates="<<cursor<<" sample="<<hex<<digest.value<<dec<<endl;
         if(name=="zm_zod") {
             auto w=t7::loadZod(Input(file).fd,catalog,info.images);
+            t7::loadWallBuy(w,Input(dir/"core_common.ff").fd,catalog,info.images);
             Fingerprint geometry;
             geometry.add(w.indices);
             geometry.add(w.vertices);
@@ -177,10 +178,20 @@ int main(int argc,char** argv) try {
             for(auto& m:w.materials) ++matches[unsigned(m.match)];
             geometry.add(w.transforms);
             for(auto& brush:w.brushes) geometry.add(brush.rim);
+            geometry.add(w.entrances);
+            unsigned actorVertices=0;
+            for(auto m:{&w.revolver,&w.hands,&w.burst,&w.bodies[0],&w.bodies[1],&w.heads[0],&w.heads[1]}) {
+                if(m->vertices.empty() || m->skin.size()!=m->vertices.size() || m->counts.size()!=m->images.size())
+                    throw runtime_error("Actor mesh regression");
+                geometry.add(m->indices);geometry.add(m->vertices);geometry.add(m->skin);
+                actorVertices+=m->vertices.size();
+            }
+            if(w.entrances.size()!=4) throw runtime_error("Starting zone entries changed");
             if(w.brushes.size()<33000 || w.placed<4500) throw runtime_error("Placement or collision regression");
             cout<<"world="<<w.checkedSurfaces<<" static="<<w.fixedSurfaces
                 <<" triangles="<<w.fixedTriangles<<" spawns="<<w.spawns.size()
                 <<" props="<<w.placed<<"/"<<w.nearby<<" brushes="<<w.brushes.size()
+                <<" actorVertices="<<actorVertices
                 <<" inline="<<matches[1]<<" name="<<matches[2]<<" variant="<<matches[3]
                 <<" neutral="<<matches[0]<<" geometry="<<hex<<geometry.value<<dec<<endl;
         }

@@ -1,0 +1,53 @@
+#pragma once
+#include "scene.h"
+#include "walk.h"
+
+namespace t7 {
+enum class Cue { shot,empty,load,hit,kill,hurt,swing,round,death,growl,buy };
+struct Input {
+    float forward=0,right=0;
+    bool sprint=false,jump=false,fire=false,aim=false,reload=false,melee=false,supply=false;
+    bool interact=false,swapGun=false;
+};
+struct Enemy {
+    Vec feet;
+    int id,health;
+    float yaw=0,stride=0,windup=0,cooldown=0,hurt=0,fall=0,stuck=0;
+};
+struct Solo {
+    Walker& player;
+    Camera camera;
+    std::vector<Enemy> enemies;
+    std::vector<Cue> sounds;
+    int round=1,kills=0,points=500,remaining=6,mag=8,reserve=32,health=100;
+    float reload=0,kick=0,hit=0,hurt=0,knife=0,aim=0,bob=0,pace=0;
+    float nextRound=0,announcement=0,outside=0,elapsed=0;
+    bool lethal=false,headshot=false;
+    bool ownsBurst=false,burst=false;
+    Vec wall{};
+    int capacity() const {return burst?15:8;}
+    int stock() const {return burst?120:64;}
+    bool atWall() const;
+    Solo(Walker&,const World&);
+    void reset();
+    void advance(float seconds,Input input);
+    size_t nodes() const {return cells.size();}
+    const std::vector<Vec>& entryPoints() const {return doors;}
+    int alive() const;
+private:
+    struct Cell { Vec p; std::vector<int> edges; int next=-1; };
+    std::vector<Cell> cells;
+    std::vector<Vec> doors;
+    Vec spawn;
+    int serial=0,goal=-1;
+    int otherMag=0,otherReserve=0,queued=0;
+    void swapGun();
+    float cooldown=0,spawnDelay=0,healDelay=0,invincible=0,accumulator=0;
+    Input pending{};
+    void navigate();
+    int nearest(Vec p) const;
+    void tick(Input input);
+    void fight(bool slash);
+    void pursue(Enemy& e);
+};
+}

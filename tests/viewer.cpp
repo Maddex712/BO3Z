@@ -29,10 +29,10 @@ struct Display {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
-        window=SDL_CreateWindow("BO3Z | Shadows of Evil | Walk | F for free camera",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,
+        window=SDL_CreateWindow("BO3Z | Shadows of Evil | Solo",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,
             1280,720,SDL_WINDOW_OPENGL|(batch?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE));
         if(!window || !(context=SDL_GL_CreateContext(window))) throw runtime_error(SDL_GetError());
-        if(!batch) SDL_SetRelativeMouseMode(SDL_TRUE);
+        if(!batch) SDL_GL_SetSwapInterval(1);
         cout<<glGetString(GL_RENDERER)<<endl;
     }
     ~Display(){SDL_GL_DeleteContext(context);SDL_DestroyWindow(window);SDL_Quit();}
@@ -53,6 +53,8 @@ void save(const string& path,const t7::Bytes& pixels,int w,int h) {
     if(!png_image_write_to_file(&image,path.c_str(),0,pixels.data(),-4*w,nullptr))
         throw runtime_error("PNG write failed");
 }
+
+#include "play.h"
 
 int main(int argc,char** argv) try {
     if(argc<2 || argc>3) throw runtime_error("usage: viewer zone [local capture directory]");
@@ -119,7 +121,8 @@ int main(int argc,char** argv) try {
         return c;
     };
     t7::Camera c=spawn(0);
-    if(batch) {
+    bool soloTestMode=batch && string_view(argv[2])=="--solo-test";
+    if(batch && !soloTestMode) {
         if(string_view(argv[2])=="--smoke") {
             scene.draw(c,960,540);
             auto first=readback(960,540);
@@ -175,12 +178,87 @@ int main(int argc,char** argv) try {
         }
         return 0;
     }
+    t7::loadWallBuy(world,File(zone/"core_common.ff").fd,catalog,info.images);
+    Match match(walker,world);
+    t7::Actors actors(world,catalog);
+    Hud hud;
+    if(soloTestMode) {
+        soloTest(display,scene,match,actors,hud);
+        match.game.reset();match.screen=Screen::ready;
+    }
+    Sound sound(!soloTestMode);
     bool textured=true,fly=false,jump=false;
+    auto& game=match.game;
+    auto mouse=[&] {
+        if(!soloTestMode)SDL_SetRelativeMouseMode(match.explore || match.screen==Screen::playing?SDL_TRUE:SDL_FALSE);
+        SDL_SetWindowTitle(display.window,match.explore?
+            (fly?"BO3Z | Fly | F to walk | Tab for solo":"BO3Z | Walk | F to fly | Tab for solo"):
+            "BO3Z | Shadows of Evil | Solo");
+    };
     uint32_t before=SDL_GetTicks();
-    for(;;) {
+    for(unsigned frame=0;;++frame) {
         SDL_Event e;
+        t7::Input input;
+        if(soloTestMode) {
+            if(frame==7) {
+                if(match.screen!=Screen::playing || game.mag!=7 || game.reload<=0 ||
+                   game.camera.yaw>=0 || walker.grounded())throw runtime_error("SDL controls failed");
+                cout<<"PASS SDL start, look, fire, jump, reload, pause and resume"<<endl;
+                return 0;
+            }
+            SDL_Event scripted{};
+            if(frame==0 || frame==2) {
+                scripted.type=SDL_MOUSEBUTTONDOWN;scripted.button.button=SDL_BUTTON_LEFT;
+            } else if(frame==1) {
+                scripted.type=SDL_MOUSEMOTION;scripted.motion.xrel=12;
+            } else {
+                constexpr SDL_Keycode actions[]{SDLK_SPACE,SDLK_r,SDLK_ESCAPE,SDLK_RETURN};
+                scripted.type=SDL_KEYDOWN;scripted.key.keysym.sym=actions[frame-3];
+            }
+            if(SDL_PushEvent(&scripted)!=1)throw runtime_error("Could not queue test input");
+        }
         while(SDL_PollEvent(&e)) {
             if(e.type==SDL_QUIT) return 0;
+            if(e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_FOCUS_LOST) {
+                if(match.explore) {match.explore=false;match.screen=Screen::ready;}
+                match.pause();mouse();continue;
+            }
+            if(e.type==SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym==SDLK_TAB &&
+               match.screen!=Screen::playing) {
+                match.explore=!match.explore;
+                match.screen=Screen::ready;
+                game.reset();c=game.camera;fly=jump=false;mouse();continue;
+            }
+            if(!match.explore) {
+                bool key=e.type==SDL_KEYDOWN && !e.key.repeat;
+                bool left=e.type==SDL_MOUSEBUTTONDOWN && e.button.button==SDL_BUTTON_LEFT;
+                if(key && e.key.keysym.sym==SDLK_ESCAPE) {
+                    if(match.screen!=Screen::playing)return 0;
+                    match.pause();mouse();continue;
+                }
+                if(match.screen!=Screen::playing) {
+                    if((left && match.screen!=Screen::dead) || (key && e.key.keysym.sym==SDLK_RETURN)) {
+                        match.start();mouse();
+                    }
+                    continue;
+                }
+                if(e.type==SDL_MOUSEMOTION) {
+                    float sensitivity=.00225f/game.camera.zoom;
+                    game.camera.yaw-=sensitivity*e.motion.xrel;
+                    game.camera.pitch=clamp(game.camera.pitch-sensitivity*e.motion.yrel,-1.52f,1.52f);
+                }
+                input.fire|=left;
+                input.swapGun|=e.type==SDL_MOUSEWHEEL;
+                if(key) switch(e.key.keysym.sym) {
+                    case SDLK_SPACE:input.jump=true;break;
+                    case SDLK_v:input.melee=true;break;
+                    case SDLK_b:input.supply=true;break;
+                    case SDLK_e:input.interact=true;break;
+                    case SDLK_q:input.swapGun=true;break;
+                    case SDLK_r:input.reload=true;break;
+                }
+                continue;
+            }
             if(e.type==SDL_KEYDOWN) {
                 auto key=e.key.keysym.sym;
                 if(key==SDLK_ESCAPE) return 0;
@@ -190,7 +268,7 @@ int main(int argc,char** argv) try {
                 if(key==SDLK_f && !e.key.repeat) {
                     fly=!fly;
                     if(!fly) c.eye=walker.eye();
-                    SDL_SetWindowTitle(display.window,fly?"BO3Z | Fly | F to resume walking":"BO3Z | Walk | F for free camera");
+                    mouse();
                 }
             }
             if(e.type==SDL_MOUSEMOTION) {
@@ -200,10 +278,26 @@ int main(int argc,char** argv) try {
         }
         uint32_t now=SDL_GetTicks();
         auto k=SDL_GetKeyboardState(nullptr);
-        float dt=min(.25f,.001f*(now-before));
+        float dt=soloTestMode?1.f/60:min(.25f,.001f*(now-before));
         float speed=k[SDL_SCANCODE_LSHIFT]?(fly?620:275):165;
         before=now;
         float f=k[SDL_SCANCODE_W]-k[SDL_SCANCODE_S],d=k[SDL_SCANCODE_D]-k[SDL_SCANCODE_A];
+        if(!match.explore) {
+            input.forward=f;input.right=d;input.sprint=k[SDL_SCANCODE_LSHIFT];
+            input.aim=(SDL_GetMouseState(nullptr,nullptr)&SDL_BUTTON_RMASK)!=0;
+            auto prev=match.screen;
+            match.update(dt,input);
+            if(prev!=match.screen)mouse();
+            if(match.screen==Screen::playing || match.screen==Screen::dead)sound.play(game);
+            int w,h;SDL_GL_GetDrawableSize(display.window,&w,&h);
+            if(w && h){
+                actors.draw(scene,game,w,h,textured);
+                hud.draw(game,match.screen,w,h);
+                SDL_GL_SwapWindow(display.window);
+            }
+            if(!w || !h || match.screen!=Screen::playing)SDL_Delay(30);
+            continue;
+        }
         float scale=speed/max(1.f,hypot(f,d));
         float vx=scale*(cos(c.yaw)*f+sin(c.yaw)*d),vy=scale*(sin(c.yaw)*f-cos(c.yaw)*d);
         if(fly) {

@@ -172,7 +172,12 @@ GLuint program(const char* vertex=vs,const char* fragment=fs) {
     glLinkProgram(id);
     GLint linked=0;
     glGetProgramiv(id,GL_LINK_STATUS,&linked);
-    if(!linked) {glDeleteProgram(id);throw runtime_error("World shaders failed to link");}
+    if(!linked) {
+        char log[2048]{};
+        glGetProgramInfoLog(id,sizeof(log),nullptr,log);
+        glDeleteProgram(id);
+        throw runtime_error(string("Scene program link failed: ")+log);
+    }
     return id;
 }
 float dot(Vec a,Vec b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
@@ -188,6 +193,7 @@ struct Draw {
 };
 }
 
+unsigned sceneProgram(const char* vertex,const char* fragment){return program(vertex,fragment);}
 struct Scene::Impl {
     GLuint shader=0,vao=0,buffers[2]{};
     map<int,GLuint> images;
@@ -370,7 +376,8 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
 Scene::~Scene()=default;
 size_t Scene::textures() const {return impl->images.size();}
 
-unsigned Scene::draw(const Camera& c,int width,int height,bool textured) {
+unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
+                     const function<void(float,float)>& actors) {
     auto& r=*impl;
     r.resize(width,height);
     glViewport(0,0,width,height);
@@ -400,7 +407,7 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured) {
     glUniform3fv(loc("forwardAxis"),1,f.data());
     glUniform3fv(loc("rightAxis"),1,right.data());
     glUniform3fv(loc("upAxis"),1,up.data());
-    float zy=1.67f,zx=zy*float(height)/width;
+    float zy=1.67f*c.zoom,zx=zy*float(height)/width;
     glUniform2f(loc("zoom"),zx,zy);
     GLint mode=loc("mode");
     GLint origin=loc("origin"),basis=loc("basis");
@@ -448,6 +455,7 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured) {
         tris+=d.count/3;
     }
     glDisable(GL_POLYGON_OFFSET_FILL);
+    if(actors) actors(zx,zy);
     glDisable(GL_DEPTH_TEST);
     glBindVertexArray(0);
     glBindFramebuffer(GL_FRAMEBUFFER,0);

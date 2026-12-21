@@ -403,6 +403,23 @@ void streamPatch(int fd,const function<void(span<const uint8_t>)>& consume) {
     ZoneStream(file,0x248).stream(length,consume);
 }
 
+void readCore(int fd,size_t offset,span<uint8_t> dest) {
+    Local source(fd);
+    File file(source);
+    auto header=file.at<0x98>(0);
+    constexpr size_t length=0x219fbfed;
+    require(!memcmp(header.data(),"TAff0000",8) && le<uint32_t>(&header[8])==0x251 &&
+            header[13]==1 && !header[14] && !header[15] && le<uint64_t>(&header[0x90])==length &&
+            offset<=length && dest.size()<=length-offset,"Unsupported core_common revision.");
+    ZoneStream stream(file,0x248);
+    Bytes scratch(1024*1024);
+    while(offset) {
+        size_t n=min(offset,scratch.size());
+        stream.pull(scratch.data(),n);offset-=n;
+    }
+    stream.pull(dest.data(),dest.size());
+}
+
 struct Catalog::Impl {
     unordered_map<string,unique_ptr<Archive>> archives;
     unordered_map<uint64_t,Location> index;
@@ -455,6 +472,18 @@ MapInfo Catalog::select(const string& package) {
     return stats;
 }
 
+unsigned Catalog::addImages(const string& package,const string& prefix) {
+    auto& archive=*impl->archives.at(package);
+    require(archive.pkg.entries<=150000,"Too many shared references.");
+    archive.pkg.visit(File(archive.source),[&](uint64_t key,ImageInfo m){
+        if(m.name.starts_with(prefix) && displayable(m)) {
+            auto it=impl->index.find(key);
+            if(it!=impl->index.end())impl->images.push_back({it->second,std::move(m)});
+        }
+        return true;
+    });
+    return impl->images.size();
+}
 Texture Catalog::image(unsigned index) const {
     if (index>=impl->images.size()) throw out_of_range("End of texture list.");
     auto& [loc,m]=impl->images[index];
