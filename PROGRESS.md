@@ -1,5 +1,27 @@
 # Progress log
 
+## 2026-12-20 • Shadows of Evil in world space
+
+**Status** — A free camera now renders the starting alley on PC. Work is limited to Zombies. The Android app remains the asset inspector.
+
+The loader reads the retail map's position, attribute and index streams separately. Each surface supplies a byte offset into the position stream and another into the attribute stream. Adding the correct base vertex to each local triangle index produced exact minimum and maximum bounds for all 12,659 surfaces. The fixed world contains 12,600 of those surfaces and 1,417,655 triangles. The remaining 59 surfaces need separate transforms.
+
+The map contains four initial spawn points. The preview camera starts 60 units above the first. The loader reads 63,672 placement records and selects 5,033 within 1,250 units of that spawn. It resolves a subset of the model directory and shared LOD references, checks submesh ranges and compares transformed model bounds against the placement. 4,617 instances passed and 416 were skipped.
+
+### PC verification
+
+- The Linux OpenGL ES viewer rendered six 1280 × 720 views with Mesa llvmpipe. The street, arch, lamps, gates, crates, debris and parts of vehicles are visible. The capture test checks for variation across each frame and between views.
+- A separate hidden-window run verified that toggling textures and moving the camera changed the image. Returning to the same spawn reproduced the original pixels.
+- The NDK ARM64 CPU test under QEMU and the desktop run agreed on the geometry fingerprint and placement counts. The other nine installed Zombies maps retained their archive and sample checks.
+
+### Open problems
+
+- The tested zone revision uses fixed table offsets. Other revisions and maps need separate verification.
+- Of 569 world materials, 139 resolved via inline color slots. Another 100 used name matches and 56 used variant names. The remaining 274 have no color match. The renderer uses neutral shading or omits unsupported overlays. Most prop materials still need per-surface texture bindings.
+- Lighting uses a preview shader, fixture locations and screen-space ambient occlusion. Original baked lighting, sky, reflections and effects are missing. Some windows, storefronts and vehicles have visible holes.
+- Prop loading covers the spawn neighborhood. Stream the appropriate placements as the camera moves and resolve the remaining model references before treating distant views as representative.
+- Collision, player simulation, script execution and Zombies rounds remain unimplemented.
+
 ## 2026-12-20 • Native archive and rendering tests
 
 **Status** — Asset Lab 0.2-dev. PC-only verification with Steam build 24784313. No gameplay or physical-device verification in this pass.

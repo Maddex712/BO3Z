@@ -20,6 +20,29 @@ bash tests/pc.sh "$zone" zm_zod
 
 The test scans the top level of the supplied folder. Keep the shared XPAKs and the core, Zombies and map patch fastfiles together. An incomplete fixture can show some objects while failing the zero-missing-references check.
 
+## Shadows of Evil viewer
+
+The world loader currently supports the observed Steam build 24784313 version of `zm_zod.ff`. It checks the header, array sizes and bounds before drawing. Other revisions may fail these checks. Keep the complete local Zombies zone folder available, including shared packages.
+
+On Linux or WSLg, add SDL2 and libpng development headers to the PC prerequisites. The first run compiles the viewer. Subsequent runs reuse it when its source has not changed.
+
+```bash
+zone="/path/to/Call of Duty Black Ops III/zone"
+bash tests/viewer.sh "$zone"
+```
+
+Move with WASD, look with the mouse and use Q or E to descend or ascend. Hold left Shift to fly faster. Keys 1 through 4 return to the four initial spawns. T toggles textures and Esc closes the viewer. The camera passes through walls. Prop selection stays anchored to the first spawn.
+
+```bash
+# Hidden window on the desktop display
+bash tests/viewer.sh "$zone" --smoke
+
+# Six local PNG captures with Mesa software rendering
+bash tests/viewer.sh "$zone" ../build/bo3z/linux/zod
+```
+
+Use a dedicated output directory. The capture run replaces view0.png through view5.png in it. Keep captured game imagery local.
+
 ## Android builds on Windows
 
 Use Python 3, a JDK with `javac` on PATH, Android SDK platform 34, build-tools 34.0.0 and NDK 29.0.14206865. Set `BO3Z_SDK` to your SDK directory if it differs from `../.tools/android-sdk`. The builder uses a local Android debug key or creates a development key in the output directory. It verifies the APK signature after signing.
@@ -29,7 +52,7 @@ python -B build.py --arm-test
 python -B build.py --pc-emulator
 ```
 
-The first command builds the ARM64 APK, standalone probe and a static CPU test. The second puts the x86_64 APK and probe in a separate subdirectory. Neither command installs anything.
+The first command builds the ARM64 Asset Lab APK, standalone probe and a static CPU test. The world loader is in the CPU test and the scene renderer is compile-checked by the NDK. The interactive world viewer currently runs only on PC. The second command puts the x86_64 APK and probe in a separate subdirectory. Neither command installs anything.
 
 ## Compare CPUs on the PC
 

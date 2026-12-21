@@ -399,7 +399,7 @@ void streamPatch(int fd,const function<void(span<const uint8_t>)>& consume) {
     require(!memcmp(header.data(),"TAff0000",8) && le<uint32_t>(&header[8])==0x251 &&
             header[13]==1 && !header[14] && !header[15],"Expected a T7 PC zlib patch.");
     auto length=le<uint64_t>(&header[0x90]);
-    require(length && length<=512*MiB,"Invalid patch length.");
+    require(length && length<=512*MiB,"Invalid zone length.");
     ZoneStream(file,0x248).stream(length,consume);
 }
 
@@ -459,6 +459,19 @@ Texture Catalog::image(unsigned index) const {
     if (index>=impl->images.size()) throw out_of_range("End of texture list.");
     auto& [loc,m]=impl->images[index];
     return decode(m,unpack(File(loc.archive->source),loc.object,m.size));
+}
+const string& Catalog::imageName(unsigned index) const {
+    return impl->images.at(index).info.name;
+}
+uint64_t Catalog::imagePixels(unsigned index) const {
+    const auto& m=impl->images.at(index).info;
+    return uint64_t(m.width)*m.height;
+}
+Bytes Catalog::meshPayload(uint64_t key,unsigned size) const {
+    auto it=impl->index.find(key);
+    if(it==impl->index.end()) return {};
+    const auto& loc=it->second;
+    return unpack(File(loc.archive->source),loc.object,size);
 }
 Mesh Catalog::nextMesh(unsigned& cursor) const {
     while (cursor<impl->meshes.size()) {

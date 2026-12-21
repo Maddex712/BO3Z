@@ -43,11 +43,11 @@ with tempfile.TemporaryDirectory(dir=out) as work:
     cxx = [ndk/"clang++.exe", *common, "-std=c++20", "-Wall", "-Wextra", "-Werror",
            "-isystem", "third_party"]
     run(ndk/"clang.exe", *common, "-c", "third_party/lz4/lz4.c", "-o", tmp/"lz4.o")
-    for name in ("zone", "draw", "scripts"):
+    for name in ("zone", "draw", "scripts", "world", "scene"):
         run(*cxx, "-c", f"native/{name}.cpp", "-o", tmp/f"{name}.o")
     if options.arm_test:
         run(*cxx, "-static", "-DBO3Z_CPU_ONLY", "-I", "native", "tests/steam.cpp",
-            tmp/"zone.o", tmp/"scripts.o", tmp/"lz4.o", "-lz", "-o", out/"steam-arm64")
+            tmp/"zone.o", tmp/"scripts.o", tmp/"world.o", tmp/"lz4.o", "-lz", "-o", out/"steam-arm64")
     link = [tmp/"zone.o", tmp/"draw.o", tmp/"scripts.o", tmp/"lz4.o", "-static-libstdc++", "-lz",
             "-lGLESv3", "-lEGL", "-Wl,--no-undefined", "-Wl,-z,max-page-size=16384"]
     run(*cxx, "native/probe.cpp", *link, "-o", out/"t7probe")

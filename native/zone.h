@@ -52,6 +52,10 @@ public:
     void mount(std::string name,int fd);
     MapInfo select(const std::string& package);
     Texture image(unsigned index) const;
+    // Return a reference into the current package. Invalid after select().
+    const std::string& imageName(unsigned index) const;
+    uint64_t imagePixels(unsigned index) const;
+    Bytes meshPayload(uint64_t key,unsigned size) const;
     // Advances cursor past unsupported mesh layouts, returning only rigid geometry.
     Mesh nextMesh(unsigned& cursor) const;
 };

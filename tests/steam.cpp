@@ -1,4 +1,5 @@
 #include "zone.h"
+#include "world.h"
 #ifndef BO3Z_CPU_ONLY
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -167,6 +168,20 @@ int main(int argc,char** argv) try {
             ++n; ++meshes;
         }
         cout<<" candidates="<<cursor<<" sample="<<hex<<digest.value<<dec<<endl;
+        if(name=="zm_zod") {
+            auto w=t7::loadZod(Input(file).fd,catalog,info.images);
+            Fingerprint geometry;
+            geometry.add(w.indices);
+            geometry.add(w.vertices);
+            unsigned matches[4]{};
+            for(auto& m:w.materials) ++matches[unsigned(m.match)];
+            geometry.add(w.transforms);
+            cout<<"world="<<w.checkedSurfaces<<" static="<<w.fixedSurfaces
+                <<" triangles="<<w.fixedTriangles<<" spawns="<<w.spawns.size()
+                <<" props="<<w.placed<<"/"<<w.nearby
+                <<" inline="<<matches[1]<<" name="<<matches[2]<<" variant="<<matches[3]
+                <<" neutral="<<matches[0]<<" geometry="<<hex<<geometry.value<<dec<<endl;
+        }
         ++maps;
     }
     cout<<"maps="<<maps<<" refs="<<refs<<" missing="<<missing<<" textures="<<images
