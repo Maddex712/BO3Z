@@ -74,6 +74,8 @@ struct World {
     Model revolver,hands;
     Model burst,gate;
     Vec wallBuy{};
+    Vec revive{};
+    float reviveYaw=0;
     int chalk=-1;
     int metal=-1;
     std::vector<Transform> transforms;

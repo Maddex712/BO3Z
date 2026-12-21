@@ -34,7 +34,7 @@ struct Runtime {
         assets=make_unique<Retail>(world,zombies,ui);
         player=make_unique<Walker>(world);
         game=make_unique<Solo>(*player,world,*assets);
-        logInfo("Loaded Shadows of Evil, 12 XAnim clips and 19 HUD images");
+        logInfo("Loaded Shadows of Evil, 12 XAnim clips and 23 HUD images");
     }
     void graphics() {
         actors.reset();scene.reset();
@@ -121,8 +121,9 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
         if(a.playing || !g.health)g.sounds.clear();
         auto gate=g.atGate();
         jint data[]={a.playing?1:(!g.health?3:g.elapsed>0?2:0),g.round,g.points,g.health,
-                     g.mag,g.reserve,g.burst,g.kills,gate?gate->cost:g.atWall()?(g.ownsBurst?2:1):0,
-                     int(g.reload>0),int(g.outside>0),events,g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district};
+                     g.mag,g.reserve,g.burst,g.kills,gate?gate->cost:g.atRevive()?-g.scripts.revivePrice:g.atWall()?(g.ownsBurst?2:1):0,
+                     int(g.reload>0),g.recovery>0?int(ceil(g.recovery)):g.quickRevive?-1:0,
+                     events,g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district};
         env->SetIntArrayRegion(state,0,16,data);
     }catch(const exception& e){error(env,e);}
 }

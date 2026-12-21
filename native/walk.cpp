@@ -42,7 +42,9 @@ struct Contact {Triangle tri;bool flat;};
 struct Walker::Impl {
     const World& w;
     unordered_map<uint64_t,vector<Ref>> grid;
-    vector<Ref> wide;
+    // Large walls and sky-facing floors cover too many fine cells. Keep
+    // them in 1024-unit buckets with the same apron as the 64-unit grid.
+    unordered_map<uint64_t,vector<Ref>> coarse;
     // Index instance bounds once. Expand their triangles into collision
     // cells only in the tiles visited by the player, AI or a shot trace.
     struct Tile {
@@ -57,6 +59,8 @@ struct Walker::Impl {
         auto k=key(x,y);
         auto it=grid.find(k);
         if(it!=grid.end())for(auto ref:it->second)fn(ref);
+        auto large=coarse.find(key(int(floor(x/16.f)),int(floor(y/16.f))));
+        if(large!=coarse.end())for(auto ref:large->second)fn(ref);
         int tx=int(floor(x/4.f)),ty=int(floor(y/4.f));
         auto found=tiles.find(key(tx,ty));
         if(found==tiles.end())return;
@@ -105,7 +109,11 @@ struct Walker::Impl {
                 auto [a,b,c]=triangle(r);
                 int x0=cell(min({a[0],b[0],c[0]})-32),x1=cell(max({a[0],b[0],c[0]})+32);
                 int y0=cell(min({a[1],b[1],c[1]})-32),y1=cell(max({a[1],b[1],c[1]})+32);
-                if((x1-x0+1)*(y1-y0+1)>100) {wide.push_back(r);return;}
+                if((x1-x0+1)*(y1-y0+1)>100) {
+                    for(int x=int(floor(x0/16.f));x<=int(floor(x1/16.f));x++)
+                        for(int y=int(floor(y0/16.f));y<=int(floor(y1/16.f));y++)coarse[key(x,y)].push_back(r);
+                    return;
+                }
                 for(int x=x0;x<=x1;x++) for(int y=y0;y<=y1;y++) grid[key(x,y)].push_back(r);
         };
         for(auto& s:w.surfaces) {
@@ -152,7 +160,6 @@ struct Walker::Impl {
             float distance=dot(v,q)/denom;
             if(distance>.001f && distance<range) range=distance;
         };
-        for(auto r:wide) test(r);
         uint64_t previous=0;
         // Each grid cell includes a 32-unit apron, so a stride <=32 cannot
         // miss a triangle at a corner or at the endpoint.
@@ -181,7 +188,6 @@ struct Walker::Impl {
             local.push_back({{a,b,c},square(nz)>=square(nx)+square(ny)});
         };
         visit(cell(pos[0]),cell(pos[1]),add);
-        for(auto ref:wide) add(ref);
     }
     // Sample the footprint, not just its center, at ledges and stair edges.
     float level(Vec p,float lo,float hi,bool down) const {

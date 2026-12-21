@@ -177,9 +177,34 @@ int main(int argc,char** argv) try {
                w.program.districtFields.size()!=3 || w.districts.size()!=4 || w.lights.size()<100 ||
                w.gates.size()!=15 || w.volumes.size()!=62 || w.spawnLocations.size()!=119)
                 throw runtime_error("Map script or entity regression");
-            for(auto& [district,flag]:w.program.waits)
-                if(flag!="connect_"+district+"_to_junction" || w.program.districtFields.at(district).at(0xf380b01d)!=0)
+            for(auto& [district,task]:w.program.waits) {
+                auto flag=task.required.at(0);
+                constexpr unsigned field=0xf380b01d;
+                if(flag!="connect_"+district+"_to_junction" || w.program.districtFields.at(district).at(field)!=0)
                     throw runtime_error("Incorrect district thread binding");
+                auto p=w.program;
+                p.resumeDistricts({"connect_start_to_junction"});
+                if(p.instructions!=w.program.instructions)throw runtime_error("Woke unrelated thread");
+                p.resumeDistricts({flag});
+                auto after=p.waits.at(district);
+                auto count=p.instructions;
+                if(count<=w.program.instructions || after.required.size()!=2 || after.endOn.empty())
+                    throw runtime_error("District wait did not advance");
+                auto early=w.program,interrupted=p;
+                early.resumeDistricts({flag,after.endOn});
+                interrupted.resumeDistricts({flag,after.endOn});
+                p.resumeDistricts({flag,after.required[1]});
+                if(p.instructions!=count || p.districtFields.at(district).at(field))
+                    throw runtime_error("Partial flag set completed a district");
+                p.resumeDistricts({flag,after.required[0],after.required[1]});
+                for(auto completed:{&early,&interrupted,&p}) {
+                    unsigned done=completed->instructions;
+                    completed->resumeDistricts({flag,after.endOn});
+                    if(completed->waits.contains(district) || completed->waits.size()!=2 ||
+                       completed->districtFields.at(district).at(field)!=1 || completed->instructions!=done)
+                        throw runtime_error("District completion or replay regression");
+                }
+            }
             t7::loadWallBuy(w,Input(dir/"core_common.ff").fd,catalog,info.images);
             Fingerprint geometry;
             geometry.add(w.indices);
@@ -202,7 +227,7 @@ int main(int argc,char** argv) try {
             if(w.entrances.size()!=4) throw runtime_error("Starting zone entries changed");
             t7::Retail assets(w,Input(dir/"zm_common.ff").fd,Input(dir/"en_core_ui.ff").fd);
             auto sounds=t7::samples(Input(dir/"snd/all/zm_common.all.sabl").fd);
-            if(assets.hud.size()!=19 || assets.font.empty() || sounds.size()!=size_t(t7::Cue::count))
+            if(w.program.revivePrice!=500 || assets.hud.size()!=23 || assets.font.empty() || sounds.size()!=size_t(t7::Cue::count))
                 throw runtime_error("Unexpected HUD or sound bank");
             geometry.add(assets.font);
             for(auto& [key,image]:assets.hud) geometry.add(image.rgba);

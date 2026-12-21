@@ -22,14 +22,20 @@ struct Solo {
     std::vector<Cue> sounds;
     int round=1,kills=0,points=500,remaining=6,mag=8,reserve=32,health=100;
     float reload=0,kick=0,hit=0,hurt=0,knife=0,aim=0,bob=0,pace=0;
-    float nextRound=0,announcement=0,outside=0,elapsed=0;
+    float nextRound=0,announcement=0,elapsed=0;
     bool lethal=false,headshot=false;
     bool ownsBurst=false,burst=false;
     Vec wall{};
     int capacity() const {return burst?15:8;}
     int stock() const {return burst?120:64;}
     bool atWall() const;
+    bool atRevive() const;
+    bool quickRevive=false;
+    int revivesUsed=0;
+    static constexpr float recoveryTime=5;
+    float recovery=0;
     const World& map;
+    MapProgram scripts;
     std::set<std::string> flags,activeZones;
     int district=0;
     static constexpr const char* districts[]={"STARTING ALLEY","JUNCTION","CANALS","WATERFRONT","FOOTLIGHT","SUBWAY"};
@@ -46,13 +52,22 @@ struct Solo {
 private:
     const Retail& assets;
     struct Cell { Vec p; std::vector<int> edges; int next=-1; };
+    struct Search {
+        static constexpr int half=15,side=2*half+1;
+        int ids[side][side]{};
+        std::vector<std::pair<int,int>> queue;
+        std::vector<Cell> cells;
+        size_t cursor=0;
+    } search;
+    float retry=0;
     std::vector<Cell> cells;
     std::vector<Vec> doors;
     Vec spawn,anchor{};
     bool alley=true;
     void buildAlley();
     void startArea();
-    void rebuild();
+    void beginSearch();
+    void advanceSearch(size_t budget);
     void activate(const std::string& flag);
     void entrances();
     bool blocked(Vec a,Vec b) const;

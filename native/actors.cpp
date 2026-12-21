@@ -225,8 +225,13 @@ precision highp float;
 in vec2 uv;
 uniform sampler2D imageMap;
 uniform vec4 tint;
+uniform float sweep;
 out vec4 color;
-void main(){color=texture(imageMap,uv)*tint;})");
+void main(){
+    vec2 v=uv-.5;
+    if(sweep<1. && atan(-v.x,v.y)*.15915494+.5>sweep)discard;
+    color=texture(imageMap,uv)*tint;
+})");
     glActiveTexture(GL_TEXTURE0);
     for(auto& [key,t]:source.hud) {
         auto& id=impl->ui[key];
@@ -255,6 +260,8 @@ void Actors::panels(const Solo& s,int w,int h) {
     glUseProgram(r.panel);glActiveTexture(GL_TEXTURE0);
     glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     float unit=min(w/1100.f,h/720.f),width=w/unit,height=h/unit;
+    GLint sweep=glGetUniformLocation(r.panel,"sweep");
+    glUniform1f(sweep,1);
     auto draw=[&](string key,float left,float top,float sx,float sy,Vec color,float alpha){
         glBindTexture(GL_TEXTURE_2D,r.ui.at(key));
         glUniform4f(glGetUniformLocation(r.panel,"rect"),left*2/width-1,1-top*2/height,2*sx/width,-2*sy/height);
@@ -265,6 +272,16 @@ void Actors::panels(const Solo& s,int w,int h) {
     draw("panel_ammo",width-328,height-192,328,192,{.03,.015,.01},.9);
     draw("ammo_elmclipamo",width-151,height-97,72,72,{1,.72,.44},1);
     draw("ammo_elmttlamo",width-69,height-73,40,32,{1,.72,.44},1);
+    if(s.recovery>0) {
+        float x=(width-160)*.5f,y=(height-160)*.5f;
+        float progress=1-s.recovery/Solo::recoveryTime;
+        draw("revive_glow",x,y,160,160,{.25,.64,1},.82f);
+        draw("revive_ringmiddle",x,y,160,160,{.46,.78,1},1);
+        glUniform1f(sweep,progress);
+        draw("revive_ringtop",x,y,160,160,{1,1,1},1);
+        glUniform1f(sweep,1);
+        draw("revive_skull",x,y,160,160,{1,1,1},1);
+    }
     if(s.round<=5) {
         auto key="rnd_mrk"+to_string(s.round)+"def";
         auto& t=assets.hud.at(key);
@@ -308,6 +325,10 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         }
     });
     glClear(GL_DEPTH_BUFFER_BIT);
+    if(s.recovery>0) {
+        glBindVertexArray(0);glDisable(GL_DEPTH_TEST);glUseProgram(0);
+        return;
+    }
     glEnable(GL_DEPTH_TEST);
     glUseProgram(r.shader);
     glUniform2f(r.loc("zoom"),1.72f*h/w,1.72f);

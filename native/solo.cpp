@@ -50,12 +50,18 @@ void Solo::buildAlley() {
     if(doors.empty())throw runtime_error("No alley entrances");
 }
 void Solo::activate(const string& flag) {
-    flags.insert(flag);
-    for(auto& [cause,effect]:map.program.triggers)if(cause==flag)flags.insert(effect);
+    if(!flags.insert(flag).second)return;
+    bool triggered;
+    do {
+        triggered=false;
+        for(auto& [cause,effect]:scripts.triggers)
+            if(flags.contains(cause))triggered|=flags.insert(effect).second;
+    } while(triggered);
+    scripts.resumeDistricts(flags);
     bool changed=true;
     while(changed) {
         changed=false;
-        for(auto& link:map.program.links)
+        for(auto& link:scripts.links)
             if(link.enabled && flags.contains(link.flag) && activeZones.contains(link.from))
                 changed|=activeZones.insert(link.to).second;
     }
@@ -112,17 +118,28 @@ void Solo::entrances() {
         }
     }
 }
-void Solo::rebuild() {
+void Solo::beginSearch() {
     // Grow from the current floor so stairs can change height and the
     // subway doesn't attach to the street above it.
     auto root=player.feet();
+    search.queue.clear();search.cells.clear();search.cursor=0;
+    retry=.12f;
     if(!player.stand(root))return;
-    constexpr int half=15,side=2*half+1;
-    int ids[side][side]{};
-    vector<pair<int,int>> queue{{half,half}};
-    vector<Cell> local{{root,{},0}};
-    ids[half][half]=1;
-    for(size_t i=0;i<queue.size();++i) {
+    for(auto& row:search.ids)fill(begin(row),end(row),0);
+    search.queue.emplace_back(Search::half,Search::half);
+    search.cells.push_back({root,{},0});
+    search.ids[Search::half][Search::half]=1;
+}
+void Solo::advanceSearch(size_t budget) {
+    // Keep pursuit on the previous connected grid until its replacement
+    // is complete. A gate purchase restarts the search with new flags.
+    if(search.queue.empty())return;
+    auto& queue=search.queue;
+    auto& local=search.cells;
+    auto& ids=search.ids;
+    constexpr int half=Search::half,side=Search::side;
+    auto root=local.front().p;
+    for(auto& i=search.cursor;i<queue.size() && budget;++i,--budget) {
         auto [x,y]=queue[i];
         for(auto [dx,dy]:{pair{1,0},pair{-1,0},pair{0,1},pair{0,-1}}) {
             int a=x+dx,b=y+dy;
@@ -143,7 +160,9 @@ void Solo::rebuild() {
             local[i].edges.push_back(other);local[other].edges.push_back(i);
         }
     }
-    if(local.size()<10 && !cells.empty())return;
+    if(search.cursor<queue.size())return;
+    queue.clear();
+    if(local.size()<10 && !cells.empty()){retry=.25f;return;}
     cells.swap(local);goal=-1;anchor=root;alley=false;navigate();entrances();
     for(auto& e:enemies)if(e.health>0) {
         auto p=cells[nearest(e.feet)].p;
@@ -156,8 +175,10 @@ void Solo::startArea() {
     static constexpr const char* names[]={"zone_start","zone_junction_start","zone_canal_A",
                                          "zone_slums_B","zone_theater_A","zone_subway_north"};
     auto zone=names[district];
+    search.queue.clear();search.cells.clear();retry=0;
+    scripts=map.program;
     flags.clear();activeZones={zone};
-    for(auto& name:map.program.initial)activeZones.insert(name);
+    for(auto& name:scripts.initial)activeZones.insert(name);
     if(!district) {
         player.reset(spawn);
         if(!alley || cells.empty())buildAlley();
@@ -173,7 +194,7 @@ void Solo::startArea() {
             auto p=area.pos;p[2]-=d;
             if(j){p[0]+=cos(j*.785398f)*96*ring;p[1]+=sin(j*.785398f)*96*ring;}
             if(!player.stand(p))continue;
-            player.reset(p);cells.clear();rebuild();
+            player.reset(p);cells.clear();beginSearch();advanceSearch(Search::side*Search::side);
             if(cells.size()>115 && !doors.empty())return;
         }
     }
@@ -234,9 +255,10 @@ void Solo::reset() {
         }
     }
     round=1;kills=serial=0;points=500;health=100;remaining=6;mag=8;reserve=32;
-    reload=kick=hit=hurt=knife=aim=bob=pace=nextRound=outside=elapsed=0;
+    reload=kick=hit=hurt=knife=aim=bob=pace=nextRound=elapsed=0;
     cooldown=healDelay=invincible=accumulator=0;
     pending={};lethal=headshot=false;
+    recovery=0;revivesUsed=0;quickRevive=false;
     ownsBurst=burst=false;otherMag=otherReserve=queued=0;
     announcement=3;spawnDelay=.65f;
     enemies.clear();sounds={Cue::round};
@@ -246,6 +268,17 @@ bool Solo::atWall() const {
     auto q=delta(wall,camera.eye);
     float d=distance(wall,camera.eye);
     return d<96 && abs(q[2])<50 && q[0]*cos(camera.yaw)+q[1]*sin(camera.yaw)>d*.55f;
+}
+bool Solo::atRevive() const {
+    if(quickRevive || recovery || revivesUsed>=3 || !scripts.revivePrice)return false;
+    auto q=delta(map.revive,camera.eye);
+    float d=distance(map.revive,camera.eye);
+    if(d>=92 || abs(q[2]+56)>42 || q[0]*cos(camera.yaw)+q[1]*sin(camera.yaw)<d*.65f)return false;
+    q[2]+=50;
+    float length=sqrt(dot(q,q));
+    if(length<1)return false;
+    for(auto& v:q)v/=length;
+    return player.trace(camera.eye,q,length)>length-36;
 }
 void Solo::swapGun() {
     swap(otherMag,mag);swap(otherReserve,reserve);
@@ -307,6 +340,13 @@ void Solo::pursue(Enemy& e) {
         if(!e.windup && gap<55 && !invincible && abs(p[2]-e.feet[2])<55 && visible()) {
             health=max(0,health-34);
             hurt=.55f;healDelay=3.5f;invincible=.42f;
+            if(!health && quickRevive) {
+                quickRevive=false;++revivesUsed;
+                sounds.push_back(Cue::reviveOpen);
+                recovery=recoveryTime;health=1;
+                aim=kick=knife=reload=0;queued=0;camera.zoom=1;
+                for(auto& enemy:enemies)enemy.windup=0;
+            }
             sounds.push_back(health?Cue::hurt:Cue::death);
         }
         return;
@@ -356,6 +396,29 @@ void Solo::tick(Input input) {
     elapsed+=dt;
     decay(hurt);decay(healDelay);decay(invincible);decay(hit);decay(announcement);
     decay(cooldown);decay(kick);decay(knife);
+    if(recovery>0) {
+        decay(recovery);
+        camera.eye=player.eye();
+        camera.eye[2]-=37*min({1.f,(recoveryTime-recovery)*3,recovery*2});
+        // Push the crowd back along the same walkable floor while down.
+        for(auto& e:enemies) {
+            if(e.health<=0){e.fall+=dt;continue;}
+            auto away=delta(e.feet,player.feet());
+            float d=distance(e.feet,player.feet());
+            if(d<.01f || d>170)continue;
+            auto p=e.feet;
+            for(int j=0;j<2;j++)p[j]+=away[j]*dt*45/d;
+            if(!blocked(e.feet,p) && player.stand(p)) {
+                e.feet=p;e.yaw=atan2(away[1],away[0]);e.stride+=dt*4.3f;
+            }
+        }
+        if(!recovery) {
+            health=100;invincible=2;healDelay=0;
+            sounds.push_back(Cue::reviveClose);
+            for(auto& e:enemies)e.cooldown=1;
+        }
+        return;
+    }
     if(!healDelay) health=min(100,health+1);
     if(reload>0) {
         const auto& clip=burst?(mag?assets.burstReload:assets.burstEmpty):assets.reload;
@@ -369,7 +432,11 @@ void Solo::tick(Input input) {
     if(gate) {
         if(points>=gate->cost) {
             points-=gate->cost;activate(gate->flag);sounds.push_back(Cue::buy);
-            if(player.grounded())rebuild();
+            if(player.grounded())beginSearch();
+        }
+    } else if(input.interact && atRevive()) {
+        if(points>=scripts.revivePrice) {
+            points-=scripts.revivePrice;quickRevive=true;sounds.push_back(Cue::buy);
         }
     } else if(input.interact && atWall()) {
         if(!ownsBurst && points>=500) {
@@ -414,12 +481,13 @@ void Solo::tick(Input input) {
     bob+=len*.065f;pace+=.2f*(min(1.f,len/3)-pace);
     camera.eye=player.eye();
     navigate();
-    if(player.grounded() && (distance(player.feet(),anchor)>(alley?675:215) ||
-       distance(player.feet(),cells[goal].p)>48 || abs(player.feet()[2]-cells[goal].p[2])>40)) {
-        outside+=dt;
-        if(outside>=.05f){rebuild();outside=0;}
-    } else outside=0;
-    for(auto& e:enemies) {pursue(e);if(!health)return;}
+    decay(retry);
+    if(player.grounded() && search.queue.empty() && !retry &&
+       (distance(player.feet(),anchor)>(alley?615:175) ||
+        distance(player.feet(),cells[goal].p)>48 || abs(player.feet()[2]-cells[goal].p[2])>40))
+        beginSearch();
+    advanceSearch(7);
+    for(auto& e:enemies) {pursue(e);if(!health || recovery)return;}
     erase_if(enemies,[](auto& e){return e.fall>2.35f;});
     if(!remaining && !alive()) {
         if(!nextRound) nextRound=5;

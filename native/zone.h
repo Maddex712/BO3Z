@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 #include <map>
+#include <set>
 
 namespace t7 {
 using Bytes = std::vector<uint8_t>;
@@ -40,15 +41,28 @@ struct ZoneLink {
     int enabled,sourceWeight,targetWeight;
 };
 struct MapProgram {
+    struct Frame {
+        unsigned symbol;
+        size_t pc;
+        std::vector<std::string> locals;
+    };
+    struct Thread {
+        std::vector<Frame> frames;
+        std::vector<std::string> required;
+        std::string endOn;
+    };
+    std::shared_ptr<const Bytes> code;
     std::map<uint32_t,int> serverFields,clientFields;
     std::vector<ZoneLink> links;
     std::vector<std::pair<std::string,std::string>> triggers;
     std::map<std::string,int> zones;
     std::vector<std::string> initial;
     unsigned instructions=0;
-    std::map<std::string,std::string> waits;
+    int revivePrice=0;
+    std::map<std::string,Thread> waits;
     std::map<std::string,std::map<uint32_t,int>> districtFields;
     bool initialized=false;
+    void resumeDistricts(const std::set<std::string>& flags);
 };
 // Runs the map-local startup exports with native zone bindings.
 MapProgram bootZod(int mapPatchFd,const std::vector<std::string>& districts);

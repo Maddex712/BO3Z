@@ -74,6 +74,36 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     check(match.screen==Screen::dead,"Enemies lost the moving player");
     match.start();
     cout<<"PASS pursuit after moving and jumping down the alley"<<endl;
+    for(int i=0;i<100;++i)match.update(1.f/60,{.forward=1});
+    for(int i=0;i<132;++i)match.update(1.f/60,{.right=1});
+    for(int i=0;i<12;++i)match.update(1.f/60,{.forward=1});
+    auto machine=game.map.revive;
+    game.camera.yaw=atan2(machine[1]-game.camera.eye[1],machine[0]-game.camera.eye[0]);
+    game.camera.pitch=-.18f;
+    draw("machine");
+    check(game.atRevive() && game.points==500,"Cannot reach Quick Revive");
+    match.update(1.f/60,{.interact=true});
+    check(game.quickRevive && !game.atRevive() && !game.points,"Perk purchase failed");
+    for(int i=0;i<2300 && !game.recovery && game.health;i++)match.update(1.f/60,{});
+    check(game.recovery>0 && !game.quickRevive && game.revivesUsed==1,"Quick Revive did not activate");
+    check(find(game.sounds.begin(),game.sounds.end(),t7::Cue::reviveOpen)!=game.sounds.end(),"Missing down cue");
+    sound.play(game);
+    for(int i=0;i<120;i++)match.update(1.f/60,{.fire=true});
+    draw("reviving");
+    match.pause();
+    float paused=game.recovery;
+    for(int i=0;i<60;i++)match.update(1.f/60,{});
+    check(game.recovery==paused,"Recovery advanced while paused");
+    match.start();
+    for(int i=0;i<190;i++)match.update(1.f/60,{});
+    check(!game.recovery && game.health==100 && game.mag==8 && game.revivesUsed==1,"Recovery failed");
+    check(find(game.sounds.begin(),game.sounds.end(),t7::Cue::reviveClose)!=game.sounds.end(),"Missing recovery cue");
+    sound.play(game);
+    for(int i=0;i<1800 && game.health;i++)match.update(1.f/60,{});
+    check(match.screen==Screen::dead,"Consumed perk activated twice");
+    match.start();
+    check(!game.quickRevive && !game.revivesUsed && game.health==100,"Perk carried into new match");
+    cout<<"PASS Quick Revive purchase, down, pause, recovery, death and restart"<<endl;
     match.update(1.f/60,{.interact=true});
     check(!game.ownsBurst && game.points==500,"Wall buy available across the street");
     for(int i=0;i<146;i++)match.update(1.f/60,{.forward=1});
@@ -109,6 +139,11 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     match.update(1.f/60,{.supply=true});
     check(game.points==0 && game.reserve==64,"Duplicate purchase");
     cout<<"PASS firing, empty cylinder, auto-reload and supply purchase"<<endl;
+    game.reset();
+    for(int i=0;i<480 && game.health;i++)match.update(1.f/60,{.forward=1});
+    match.update(1.f/60,{.interact=true});
+    check(game.atGate() && game.points==500,"Unaffordable gate opened");
+    game.reset();
     // The bot changes only look direction and controls. No position edits,
     // health overrides, spawned targets or scripted kills.
     bool slash=false,killed=false,reloaded=false;
@@ -143,23 +178,28 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
           "Combat route did not complete two rounds with melee, reload and gun kills");
     draw("third");
     cout<<"PASS round 3, "<<game.kills<<" kills, "<<game.points<<" points, "<<game.health<<" HP"<<endl;
-    game.reset();
-    for(int i=0;i<480 && game.health;i++)match.update(1.f/60,{.forward=1});
+    int earned=game.points;
+    check(earned>=1750,"Not enough earned points for both gates");
+    game.camera.yaw=game.camera.pitch=0;
+    vector<double> costs;
+    for(int i=0;i<480 && game.health;i++) {
+        auto t=SDL_GetPerformanceCounter();
+        match.update(1.f/60,{.forward=1});
+        costs.push_back(1000.*(SDL_GetPerformanceCounter()-t)/SDL_GetPerformanceFrequency());
+    }
+    sort(costs.begin(),costs.end());
+    cout<<"Alley simulation ms p99 "<<costs.at(costs.size()*99/100)<<" worst "<<costs.back()<<endl;
     cout<<"Approach "<<game.camera.eye[0]<<" "<<game.camera.eye[1]<<" hp "<<game.health<<endl;
     draw("gate");
     bool reached=game.atGate() && game.atGate()->cost==750 && game.player.feet()[0]<1980;
     if(reached) {
         match.update(1.f/60,{.interact=true});
-        check(game.atGate() && game.points==500,"Unaffordable gate opened");
-        game.points=750;
-        match.update(1.f/60,{.interact=true});
-        check(game.points==0 && !game.atGate() && game.activeZones.contains("zone_junction_start"),"Bad Junction purchase");
+        check(game.points==earned-750 && !game.atGate() && game.activeZones.contains("zone_junction_start"),"Bad Junction purchase");
         for(int i=0;i<110;i++)match.update(1.f/60,{.forward=1});
         cout<<"Crossing "<<game.camera.eye[0]<<" "<<game.camera.eye[1]<<" hp "<<game.health<<endl;
         draw("crossing");
         reached=game.camera.eye[0]>2090;
-        // Continue on foot around the corner and across the former false
-        // clip plane. Supply only the price of the second gate.
+        // Continue on foot around the corner and across the former false clip plane.
         game.camera.yaw=1.570796327f;
         for(int i=0;i<150 && game.player.feet()[1]<-5000;++i)match.update(1.f/60,{.forward=1});
         game.camera.yaw=3.14159265f;
@@ -167,13 +207,15 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
         game.camera.yaw=1.570796327f;
         for(int i=0;i<390 && !game.atGate();++i)match.update(1.f/60,{.forward=1});
         auto door=game.atGate();
-        check(door && door->cost==1000 && door->flag==game.map.program.waits.at("canal"),"Canals gate unreachable");
-        game.points=door->cost;
+        check(door && door->cost==1000 && door->flag==game.scripts.waits.at("canal").required.at(0),"Canals gate unreachable");
         match.update(1.f/60,{.interact=true});
         for(int i=0;i<180;++i)match.update(1.f/60,{.forward=1});
-        check(!game.closed(*door) && game.points==0 && game.health>0 && game.player.feet()[1]>-4100,
+        check(!game.closed(*door) && game.points==earned-1750 && game.health>0 && game.player.feet()[1]>-4100,
               "Canals crossing failed");
-        cout<<"PASS paid route from alley through Junction into Canals"<<endl;
+        check(game.scripts.waits.at("canal").required.size()==2 &&
+              game.scripts.instructions>game.map.program.instructions &&
+              game.activeZones.contains("zone_canal_A"),"Gate did not wake Canals script");
+        cout<<"PASS earned route from alley through Junction into Canals, "<<game.points<<" left"<<endl;
         draw("canals");
     }
     int hits=0;
@@ -198,6 +240,8 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     cout<<"PASS Junction purchase, five district starts and pursuit"<<endl;
     game.selectDistrict(0);match.screen=Screen::playing;
     game.reset();
+    check(game.scripts.waits.size()==3 && game.scripts.instructions==game.map.program.instructions &&
+          game.scripts.districtFields==game.map.program.districtFields,"District script state leaked across matches");
     for(int i=0;i<450;++i)match.update(1.f/60,{});
     glFinish();
     auto start=SDL_GetPerformanceCounter();

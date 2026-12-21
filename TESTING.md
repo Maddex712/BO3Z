@@ -37,6 +37,7 @@ Click or press Enter to start. Use WASD and the mouse, hold left Shift to sprint
 | --- | --- |
 | Fire, aim, reload | Left click, hold right click, R |
 | Melee | V |
+| Buy Quick Revive | Turn right into the gap past the truck in the starting alley. Face the machine and press E with 500 points |
 | Open a gate | Face the gate and press E when you have the displayed points |
 | Choose a practice start | Left or right arrow before starting or after death |
 | Buy the RK5 or refill it | Face the chalk on the right wall beyond the truck and press E |
@@ -103,7 +104,7 @@ On first launch, select the prepared directory in Android's folder picker. The a
 | Left stick click, A | Sprint, jump |
 | LT, RT | Aim, fire |
 | D-pad left or right | Choose a start before playing or after death |
-| X | Reload or interact at the RK5 wall or a gate |
+| X | Reload, buy Quick Revive, use the RK5 wall or open a gate |
 | RB, Y | Interact, switch owned weapons |
 | B or right stick click | Melee |
 | LB or D-pad up | Refill reserve ammo for 500 points |
@@ -123,6 +124,6 @@ The desktop test uses a surfaceless GLES context and reads pixels back from Mesa
 
 ## Android emulator smoke test
 
-Use a disposable x86_64 Android emulator on the PC. The latest test used API 33, host graphics and a prepared folder in Documents. Confirm that the folder choice persists on relaunch. Start solo, fire once, reload and verify 8 rounds loaded and 31 in reserve. Pause, resume, move, wait for game over and restart. Verify that health returns to 100 and ammo to 8/32. Check the BO3Z log for 19 successful SoundPool loads. A silent emulator can verify loading only.
+Use a disposable x86_64 Android emulator on the PC. The latest test used API 33, host graphics and a prepared folder in Documents. Confirm that the folder choice persists on relaunch. Start solo, fire once, reload and verify 8 rounds loaded and 31 in reserve. Pause, resume, move, wait for game over and restart. Verify that health returns to 100 and ammo to 8/32. Check the BO3Z log for 21 successful SoundPool loads. A silent emulator can verify loading only. In a new solo run, walk to Quick Revive, press X and check that the score falls to zero. Let zombies down the player, watch the ring and verify that shooting is possible again at 100 HP. The next down without another purchase should end the match.
 
 `probe.py` is a separate device utility. Leave it out of PC-only sessions. The automated PC tests always supply a host probe.

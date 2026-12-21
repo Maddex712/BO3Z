@@ -168,7 +168,7 @@ enum class Op {
     EvalLocalVariableCached,FirstArrayKey,IsDefined,JumpOnFalse,
     EvalArray,NextArrayKey,CastFieldObject,EvalFieldVariable,
     IW_EvalLevelFieldVariable,JumpOnTrue,EvalArrayRef,Jump,
-    IW_EvalSelfFieldVarRef,
+    IW_EvalSelfFieldVarRef,SingleEndOn,GetShort,Return,
 };
 Op decode(uint16_t op) {
     switch(op) {
@@ -290,9 +290,20 @@ Op decode(uint16_t op) {
         return Op::GetZero;
     case 0xa89: case 0x1e42:
         return Op::IW_EvalSelfFieldVarRef;
-    case 0x1270:
+    case 0x1631: case 0xc8: case 0x1cde:
+        return Op::EvalLocalVariableCached;
+    case 0x15e9:return Op::JumpOnTrue;
+    case 0x10de:return Op::SingleEndOn;
+    case 0x18a4:return Op::SafeCreateLocalVariables;
+    case 0x98e:return Op::EvalLocalVariableRefCached;
+    case 0x1916:return Op::SetVariableField;
+    case 0x3bb:return Op::EvalLocalVariableCached;
+    case 0x96:return Op::JumpOnFalse;
+    case 0x75b:return Op::GetShort;
+    case 0x112c:return Op::Return;
+    case 0x1270: case 0x5e0: case 0x548:
         return Op::IW_GetLevel;
-    case 0x148c:
+    case 0x148c: case 0x2f3: case 0xd6f:
         return Op::ScriptMethodCall;
     default:throw runtime_error("Unimplemented GSC opcode "+to_string(op));
     }
@@ -306,8 +317,10 @@ struct Machine {
     unordered_map<unsigned,unsigned> strings;
     unsigned u(size_t p) const {return field<uint32_t>(b,p);}
     unsigned h(size_t p) const {return field<uint16_t>(b,p);}
-    Machine(const Module& m,MapProgram& program,map<uint32_t,int>& vars):
-        b(m.bytecode),out(program),fields(vars) {
+    const set<string> *signals=nullptr;
+    int returnValue=0;
+    Machine(View bytes,MapProgram& program,map<uint32_t,int>& vars):
+        b(bytes),out(program),fields(vars) {
         size_t p=u(36);
         for(unsigned i=0;i<h(60);++i) {
             Import f{u(p),u(p+4),b[p+10],b[p+11]};
@@ -327,16 +340,17 @@ struct Machine {
     }
     struct Entity {unsigned index;};
     enum class Array {Entities,ByName};
-    using Value=variant<monostate,int,string,Entity,Array>;
+    using Value=variant<monostate,int,string,Entity,Array,vector<string>>;
     span<const string> districts;
     map<string,Entity> named;
     unsigned districtArray=0;
 
-    void run(unsigned symbol,unsigned depth=0,vector<Value> args={},string self={}) {
+    void run(unsigned symbol,unsigned depth=0,vector<Value> args={},string self={},
+             const MapProgram::Frame* resume=nullptr) {
         check(depth<=3,"Nested map thread limit");
         size_t pc=0,stop=0;
         for(size_t p=u(32);p<u(36);p+=20)if(u(p+8)==symbol) {
-            check(!pc && b[p+16]==args.size(),"Bad map export arity");
+            check(!pc && b[p+16]==(resume?resume->locals.size():args.size()),"Bad map export arity");
             pc=u(p+4);stop=p+20<u(36)?u(p+24):u(32);
         }
         check(pc && pc<stop && stop<=u(32),"Missing map entry");
@@ -349,7 +363,21 @@ struct Machine {
         enum class Ref {None,Local,Level,Self,Element};
         Ref target=Ref::None;
         string key;
-        bool frame=false,level=false;
+        if(resume) {
+            check(resume->pc>=begin && resume->pc<stop && !(resume->pc&1),"Bad script return address");
+            pc=resume->pc;
+            for(auto& value:resume->locals)locals.emplace_back(value);
+            stack.emplace_back(0);
+        }
+        auto save=[&](){
+            // Both suspended exports have only string parameters as locals.
+            MapProgram::Frame saved{symbol,pc,{}};
+            for(auto& value:locals)saved.locals.push_back(get<string>(value));
+            out.waits.at(self).frames.push_back(std::move(saved));
+        };
+        unsigned frame=0;
+        bool level=false;
+        string endOn;
         unsigned ref=0;
         auto aligned=[&](size_t n){pc=(pc+n-1)&~(n-1);};
         while(pc+2<=stop) {
@@ -366,8 +394,9 @@ struct Machine {
                 aligned(2);break;
             }
             case Op::PreScriptCall:
-                check(!frame && stack.empty(),"Overlapping call");frame=true;break;
+                check(frame<2 && stack.empty(),"Invalid call nesting");++frame;break;
             case Op::GetByte:stack.emplace_back(field<uint8_t>(b,pc));pc+=2;break;
+            case Op::GetShort:stack.emplace_back(int(h(pc)));pc+=2;break;
             case Op::GetZero:stack.emplace_back(0);break;
             case Op::GetString:
                 aligned(4);
@@ -440,6 +469,9 @@ struct Machine {
                 break;
             }
             case Op::IW_GetLevel:level=true;break;
+            case Op::SingleEndOn:
+                check(level && !self.empty() && !frame,"Bad endon receiver");
+                endOn=get<string>(pop());level=false;break;
             case Op::ScriptMethodCall:
             case Op::ScriptMethodThreadCall:
             case Op::ScriptFunctionCall:{
@@ -454,7 +486,10 @@ struct Machine {
                 auto str=[&](int i){return get<string>(stack.at(i));};
                 auto num=[&](int i){return get<int>(stack.at(i));};
                 Value result=0;
-                if(f.space==0x98109a33 && f.type==2 && !level && op==Op::ScriptFunctionCall) {
+                if(f.space==0x74c57fc0 && f.symbol==0x023ee6fc && f.type==2 && !level &&
+                   op==Op::ScriptFunctionCall && !f.arity) {
+                    result=1; // The perk module queries whether this is a solo match.
+                } else if(f.space==0x98109a33 && f.type==2 && !level && op==Op::ScriptFunctionCall) {
                     switch(f.symbol) {
                     case 0x8cbcc300:out.links.push_back({str(0),str(1),str(2),num(3),num(4),num(5)});break;
                     case 0x0faf6173:out.triggers.emplace_back(str(0),str(1));break;
@@ -470,21 +505,34 @@ struct Machine {
                         result=Array::Entities;
                     } else if(f.symbol==0x34cf312d) {
                         run(f.symbol,depth+1,stack,self);
-                        return; // The synchronous callee is waiting on its district gate.
+                        if(out.waits.contains(self)){save();return;}
+                    } else if(f.symbol==0x84970cc4) {
+                        result=vector<string>{str(0),str(1)};
                     } else throw runtime_error("Unsupported local function");
-                } else if(op==Op::ScriptMethodCall && depth && level && f.space==0xad23e503 &&
-                          f.symbol==0x1ab5ebec && f.type==4) {
-                    if(!self.empty()) {
-                        out.waits[self]=str(0);
-                        return; // Gate wait recorded. Later script continuations aren't implemented.
+                } else if(op==Op::ScriptMethodCall && depth && level && f.space==0xad23e503 && f.type==4) {
+                    if(f.symbol==0x7922262b) {
+                        result=int(signals && signals->contains(str(0)));
+                    } else if(self.empty()) {
+                        check(f.symbol==0x1ab5ebec && str(0)=="zones_initialized" &&
+                              !out.links.empty() && !out.initial.empty(),"Unexpected level wait");
+                        out.initialized=true;
+                    } else {
+                        check(f.symbol==0x1ab5ebec || f.symbol==0x8870cfa8,"Unknown flag method");
+                        auto required=f.symbol==0x1ab5ebec?vector<string>{str(0)}:get<vector<string>>(stack.at(0));
+                        if(!signals || !all_of(required.begin(),required.end(),[&](auto& k){return signals->contains(k);})) {
+                            check(frame==1,"Unexpected nested script wait");
+                            auto& task=out.waits[self];
+                            task.required=std::move(required);task.endOn=endOn;
+                            save();return;
+                        }
                     }
-                    check(str(0)=="zones_initialized" && !out.links.empty() && !out.initial.empty(),
-                          "Unexpected level wait");
-                    out.initialized=true;
                 } else throw runtime_error("Unsupported script call");
-                frame=level=false;stack={result};break;
+                --frame;level=false;stack={result};break;
             }
             case Op::DecTop:check(!stack.empty(),"Empty script stack");stack.pop_back();break;
+            case Op::Return:
+                check(!frame && stack.size()==1 && target==Ref::None,"Invalid script return");
+                returnValue=get<int>(pop());return;
             case Op::End:check(stack.empty() && !frame && target==Ref::None,"Unfinished map call");return;
             }
         }
@@ -496,14 +544,39 @@ struct Machine {
 MapProgram bootZod(int fd,const vector<string>& districts) {
     auto modules=readModules(fd);
     MapProgram out;
-    Machine server(modules.at("scripts/zm/zm_zod.gsc"),out,out.serverFields);
-    Machine client(modules.at("scripts/zm/zm_zod.csc"),out,out.clientFields);
+    out.code=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod.gsc").bytecode));
+    Machine server(*out.code,out,out.serverFields);
+    Machine client(modules.at("scripts/zm/zm_zod.csc").bytecode,out,out.clientFields);
     server.districts=districts;
     server.run(0x8e134dbe);
     client.run(0x8e134dbe);
     server.run(0xaec34876);
+    Machine revive(modules.at("scripts/zm/_zm_perk_quick_revive.gsc").bytecode,out,out.serverFields);
+    revive.run(0x72474405);
+    out.revivePrice=revive.returnValue;
+    check(out.revivePrice>0 && out.revivePrice<10000,"Invalid perk price");
     check(out.initialized && out.waits.size()==3,"Incomplete map setup");
     return out;
+}
+
+void MapProgram::resumeDistricts(const set<string>& flags) {
+    for(auto it=waits.begin();it!=waits.end();) {
+        auto& task=it->second;
+        bool cancel=!task.endOn.empty() && flags.contains(task.endOn);
+        if(!cancel && !all_of(task.required.begin(),task.required.end(),
+                              [&](auto& k){return flags.contains(k);})) {++it;continue;}
+        auto self=it->first;
+        auto frames=std::move(task.frames);
+        it=waits.erase(it);
+        check(code && frames.size()==2,"Invalid district continuation");
+        Machine vm(*code,*this,serverFields);
+        vm.signals=&flags;
+        // An endon unwinds the waiting helper. Its caller still has to run
+        // the final assignment to the district entity.
+        if(!cancel)vm.run(frames[0].symbol,3,{},self,&frames[0]);
+        if(waits.contains(self))waits.at(self).frames.push_back(std::move(frames[1]));
+        else vm.run(frames[1].symbol,2,{},self,&frames[1]);
+    }
 }
 
 struct Scripts::Impl { Registry shared,level; };

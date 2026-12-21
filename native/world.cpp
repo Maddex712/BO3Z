@@ -62,18 +62,24 @@ vector<Vec> starts(string_view text,World& world) {
         bool entry=note=="spawn_location" && name.starts_with("zone_") && name.ends_with("_spawners");
         bool gate=name=="zombie_door" && value("classname")=="trigger_use";
         bool barrier=value("classname")=="zbarrier_zm_zod_gate_scissor";
+        bool revive=name=="zm_perk_machine" && note=="specialty_quickrevive" && value("model")=="p7_zm_vending_revive";
         auto fx=value("fxdef");
         bool omni=value("classname")=="build_light" && value("PRIMARY_TYPE")=="PRIMARY_OMNI";
         bool candle=fx.starts_with("light/fx_light_candle_");
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
-        if(!omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
+        if(!revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
            !burst && name!="initial_spawn_points")continue;
         auto p=item.find("\"origin\" \"");
         Vec v{};
         check(p!=string_view::npos && sscanf(string(item.substr(p+10,96)).c_str(),"%f %f %f",
               &v[0],&v[1],&v[2])==3,"Missing spawn coordinates");
         for(float x:v) check(isfinite(x) && abs(x)<50000,"Invalid spawn coordinates");
-        if(omni) {
+        if(revive) {
+            world.revive=v;
+            float yaw=0;
+            check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1 && isfinite(yaw),"Missing perk orientation");
+            world.reviveYaw=yaw*.01745329252f;
+        } else if(omni) {
             Vec color{};
             float stops=stof(value("stops")),radius=stof(value("radius"));
             check(sscanf(value("_color").c_str(),"%f %f %f",&color[0],&color[1],&color[2])==3 &&
@@ -112,6 +118,7 @@ vector<Vec> starts(string_view text,World& world) {
         check(found,"Missing gate model origin");
     }
     check(out.size()==4,"Unexpected initial spawn count");
+    check(world.revive!=Vec{},"Missing Quick Revive machine");
     return out;
 }
 
@@ -752,6 +759,44 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
         ++w.placed;
     }
 }
+
+// This script-spawned model lives outside the static placement table.
+// Use the ordinary scene and collision paths with its entity transform.
+void placeRevive(World& w,const Region& r,const Catalog& catalog,unsigned imageCount) {
+    Images images;
+    for(unsigned i=0;i<imageCount;++i) {
+        auto& name=catalog.imageName(i);
+        if(!name.starts_with("i_mtl_p7_zm_vending_revive"))continue;
+        auto [it,fresh]=images.emplace(name,i);
+        if(!fresh && catalog.imagePixels(it->second)<65536 &&
+           catalog.imagePixels(it->second)<catalog.imagePixels(i))it->second=i;
+    }
+    auto model=decodeProp(w,r,0x4d820b1,catalog,images);
+    check(model.counts.size()==3 && w.materials[model.material].name=="p7_zm_vending_revive",
+          "Unsupported Quick Revive mesh");
+    float c=cos(w.reviveYaw),s=sin(w.reviveYaw);
+    Transform t{w.revive,{c,s,0},{-s,c,0},{0,0,1}};
+    unsigned first=model.first,part=0;
+    for(auto suffix:{"","_sign","_top_cover"}) {
+        Material m;
+        m.name="mtl_p7_zm_vending_revive"+string(suffix);
+        m.image=images.at("i_"+m.name+"_c");
+        m.match=Match::name;
+        unsigned count=model.counts.at(part++);
+        Vec lo{1e6f,1e6f,1e6f},hi{-1e6f,-1e6f,-1e6f};
+        for(unsigned j=first;j<first+count;++j) {
+            auto v=w.vertices.at(w.indices.at(j)).position;
+            for(unsigned k=0;k<3;k++) {
+                float x=t.origin[k]+t.x[k]*v[0]+t.y[k]*v[1]+t.z[k]*v[2];
+                lo[k]=min(lo[k],x);hi[k]=max(hi[k],x);
+            }
+        }
+        w.surfaces.push_back({lo,hi,first,count,unsigned(w.materials.size()),unsigned(w.transforms.size()),model.material});
+        w.materials.push_back(std::move(m));
+        first+=count;
+    }
+    w.transforms.push_back(t);
+}
 }
 
 void loadWallBuy(World& w,int fd,Catalog& packages,unsigned imageCount) {
@@ -811,9 +856,10 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region clip(brushVerts,brushEnd),characters(0xc86e000,0xc886000),pistol(0x7caa000,0x7cac000);
     Region body(0xecd9000,0xecdc000),strings(0,directoryStart);
     Region viewTracks(0x7cb8400,0x7cc3b6f);
+    Region revive(0x4d82000,0x4d82800);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -880,6 +926,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     mesh.data.clear();
     mesh.data.shrink_to_fit();
     placeProps(world,dir,models,placements,packages,imageCount,aliases);
+    placeRevive(world,revive,packages,imageCount);
     loadBrushes(world,clip);
     return world;
 }

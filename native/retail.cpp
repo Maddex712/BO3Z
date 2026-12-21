@@ -228,6 +228,7 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
     for(int i=1;i<=5;i++)take("rnd_mrk"+to_string(i)+"def");
     for(int i=0;i<=9;i++)take("rnd_nmbr"+to_string(i));
     for(auto key:{"panel_ammo","panel_rnd","ammo_elmclipamo","ammo_elmttlamo"})take(key);
+    for(auto key:{"revive_skull","revive_ringmiddle","revive_ringtop","revive_glow"})take(key);
     auto ui=zone(uiFd,1415932);
     string_view data((char*)ui.data(),ui.size());
     string name="fonts/refrigeratordeluxe-regular.ttf";
@@ -297,6 +298,8 @@ vector<Sample> samples(int fd) {
     add(922,"fly_triton_mag_out_02");
     add(923,"fly_triton_slide_back_01");
     add(924,"fly_triton_slide_forward_01");
+    add(177,"chr\\revive\\open.");
+    add(176,"chr\\revive\\close.");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

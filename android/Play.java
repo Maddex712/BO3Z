@@ -318,13 +318,15 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
                 line(c,"SELECT   CHANGE FOLDER",w/2,h-22,18,white);
                 return;
             }
-            line(c,"+",w/2,h/2+6,20,white);
+            if(v[10]<=0)line(c,"+",w/2,h/2+6,20,white);
+            if(v[10]<0)line(c,"QUICK REVIVE",164,h-128,19,0xff83dcff);
             line(c,""+v[2],173,h-55,36,gold);
             line(c,""+v[4],w-115,h-42,47,white);
             line(c,""+v[5],w-49,h-46,28,white);
             line(c,v[6]!=0?"RK5":"BLOODHOUND",w-99,h-106,21,gold);
             if(v[3]<100)line(c,""+v[3]+" HP",173,h-28,22,0xffff6a52);
-            String message=v[8]>2?"X   OPEN GATE   "+v[8]:v[8]==1?"X   RK5   500":v[8]==2?"X   RK5 AMMO   250":
+            String message=v[10]>0?"REVIVING   "+v[10]:v[8]<0?"X   QUICK REVIVE   "+(-v[8]):
+                    v[8]>2?"X   OPEN GATE   "+v[8]:v[8]==1?"X   RK5   500":v[8]==2?"X   RK5 AMMO   250":
                     v[9]!=0?"RELOADING":v[4]==0 && v[5]==0?"LB   AMMO   500":"";
             if(!message.isEmpty())line(c,message,w/2,h/2+96,24,gold);
         }

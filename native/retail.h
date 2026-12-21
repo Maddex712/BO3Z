@@ -3,7 +3,7 @@
 #include <map>
 namespace t7 {
 enum class Cue { shot,empty,load,hit,kill,hurt,swing,round,death,growl,buy,burstShot,burstLoad,
-                 latch,shellsOut,shellsIn,close,magOut,slideBack,slideForward,count };
+                 latch,shellsOut,shellsIn,close,magOut,slideBack,slideForward,reviveOpen,reviveClose,count };
 struct Clip {
     float fps{};
     std::vector<Pose> frames;

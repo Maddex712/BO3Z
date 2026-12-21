@@ -1,5 +1,14 @@
 # Progress log
 
+## 2026-12-20 • District script continuations, Quick Revive and earned gate purchases
+
+**One continuous PC test now earns both entry fees.** It starts with 500 points, reaches round 3 with 14 kills and 1,780 points, pays 750 at Junction and 1,000 at Canals and crosses the second gate with 30 points. A separate attempt with 500 still fails at the first gate.
+
+- The interpreter keeps the suspended helper and caller frames for each district. Gate purchases resume the original bytecode, including the secondary flag query, array construction, wait for both connections and the final field assignment. Tests cover flags set early, interrupts, unrelated events, repeated events and fresh matches. The host supplies flag events and interprets an endon as unwinding the helper. More of the shared script runtime is still needed.
+- Quick Revive uses the map entity, three mesh parts, original color maps, four HUD images and two revive clips. The original perk price export returns 500 with a solo host binding. Buying, the five-second recovery, crowd retreat, two seconds of protection and a three-use limit are native approximations. The machine stays visible after the limit. The original drinking and downed weapon sequences are missing.
+- The starting alley's path rebuild caused 190 ms and 148 ms stalls on a 470-step desktop simulation probe. Pursuit now uses the old grid while the replacement expands seven cells per tick. The same probe measured 16.4 ms worst after the change. In the separate 480-step round-three run the simulation took 8.32 ms at the 99th percentile and 9.73 ms worst. These are simulation times without drawing. Street lights retain shadow atlas rows, and the shadow pass reuses its program and framebuffer.
+- Both Android APKs built and verified. The x86_64 PC emulator loaded 21 sounds, walked to the machine, paid with X, recovered to 100 HP, fired and eventually died. The desktop test also paused mid-recovery and restarted after death. The ten-map desktop and emulated ARM64 CPU checks matched. The physical Thor remains untested.
+
 ## 2026-12-20 • Map startup scripts and district play
 
 **The solo test walks from the starting alley through Junction into Canals.** The game no longer sends the player back to the alley after four seconds. The two gates use the map's interaction points, costs, scissor gate mesh and connection flags. The test checks that the first gate stays closed at 500 points, then grants the exact prices of 750 and 1,000 points to isolate each purchase from scoring. A separate combat run reached round 3 with 14 kills.

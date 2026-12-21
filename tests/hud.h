@@ -127,19 +127,22 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.announcement>0 || s.nextRound>0)
                 text(s.nextRound>0?"ROUND CLEAR":"ROUND  "+to_string(s.round),x,85,35,cream,.5f,
                      min(1.f,max(s.announcement,s.nextRound)*2));
-            if(auto door=s.atGate())text("E   OPEN GATE  /  "+to_string(door->cost),x,y+116,24,gold,.5f);
-            if(s.atWall())text(s.ownsBurst?"E   RK5 AMMO  /  250":"E   BUY RK5  /  500",x,y+116,24,gold,.5f);
+            if(s.quickRevive)text("QUICK REVIVE",122,height-128,18,0x83dcff,0);
+            if(s.recovery>0)text("REVIVING   "+to_string(int(ceil(s.recovery))),x,y+116,24,cream,.5f);
+            else if(auto door=s.atGate())text("E   OPEN GATE  /  "+to_string(door->cost),x,y+116,24,gold,.5f);
+            else if(s.atRevive())text("E   QUICK REVIVE  /  "+to_string(s.scripts.revivePrice),x,y+116,24,gold,.5f);
+            else if(s.atWall())text(s.ownsBurst?"E   RK5 AMMO  /  250":"E   BUY RK5  /  500",x,y+116,24,gold,.5f);
             if(s.reload>0) {
                 quad(x-48,y+72,96,4,0,.64f);
                 quad(x-48,y+72,96*(1-s.reload/1.65f),4,gold,1);
             } else if(!s.mag && !s.reserve)
                 text(s.points>=500?"B   BUY AMMO  /  500":"V   MELEE",x,y+83,22,gold,.5f);
             float spread=7+6*s.pace+s.kick*80;
-            if(s.aim<.9f)for(float sign:{-1.f,1.f}){
+            if(!s.recovery && s.aim<.9f)for(float sign:{-1.f,1.f}){
                 quad(x-1,y+spread*sign,2,7*sign,cream,.92f);
                 quad(x+spread*sign,y-1,7*sign,2,cream,.92f);
             }
-            quad(x-1.5f,y-1.5f,3,3,cream,1);
+            if(!s.recovery)quad(x-1.5f,y-1.5f,3,3,cream,1);
             if(s.hit>0)for(int j:{-1,1})for(int i:{-1,1})
                 quad(x+5*i-1,y+j*5,2.5f,j*8,s.lethal?red:cream,1,0,0,0,0,i*8);
             if(s.lethal && s.hit>0 && s.headshot)text("HEADSHOT",x,y-40,18,gold,.5f);

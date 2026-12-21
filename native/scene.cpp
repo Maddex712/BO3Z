@@ -234,6 +234,7 @@ struct Scene::Impl {
     float positions[12][3]{},power[12][4]{};
     void relight(Vec eye) {
         center=eye;
+        auto previous=lights;
         lights=fixtures;
         auto dist=[&](Vec p){for(int j=0;j<3;j++)p[j]-=eye[j];return dot(p,p);};
         if(lights.size()>12) {
@@ -242,37 +243,49 @@ struct Scene::Impl {
             });
             lights.resize(12);
         }
+        // Static lamps have world-space shadows. Keep an unchanged lamp
+        // in its atlas row when the player moves between nearby streets.
+        unsigned retained=0;
+        for(unsigned i=0;i<previous.size() && i<lights.size();i++) {
+            for(unsigned j=0;j<lights.size();j++) {
+                if((retained&(1u<<j)) || previous[i].pos!=lights[j].pos ||
+                   previous[i].radius!=lights[j].radius)continue;
+                swap(lights[i],lights[j]);retained|=1u<<i;break;
+            }
+        }
         for(unsigned i=0;i<lights.size();++i) {
             copy_n(lights[i].pos.data(),3,positions[i]);
             copy_n(lights[i].color.data(),3,power[i]);
             power[i][3]=lights[i].radius;
         }
-        shadows();
+        shadows(retained);
     }
     // Depth atlas with six 192px views per street light and a directional
     // projection below them. Refresh the atlas as the player changes districts.
-    GLuint atlas=0;
+    GLuint atlas=0,shadowProgram=0,shadowTarget=0;
     Vec center{};
-    void shadows() {
+    void shadows(unsigned retained) {
         constexpr int side=192,extent=side*6;
-        GLuint pass=program(shadowVS,shadowFS);
-        GLuint fb;
-        glGenFramebuffers(1,&fb);
-        glBindFramebuffer(GL_FRAMEBUFFER,fb);
-        if(!atlas)glGenTextures(1,&atlas);
-        glBindTexture(GL_TEXTURE_2D,atlas);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,extent,extent*3,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_MODE,GL_COMPARE_REF_TO_TEXTURE);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC,GL_LEQUAL);
-        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,atlas,0);
-        GLenum off=GL_NONE;
-        glDrawBuffers(1,&off);
-        glReadBuffer(GL_NONE);
-        if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
-            throw runtime_error("Shadow atlas incomplete");
-        glClear(GL_DEPTH_BUFFER_BIT);
+        if(!shadowTarget) {
+            shadowProgram=program(shadowVS,shadowFS);
+            glGenFramebuffers(1,&shadowTarget);
+            glBindFramebuffer(GL_FRAMEBUFFER,shadowTarget);
+            glGenTextures(1,&atlas);
+            glBindTexture(GL_TEXTURE_2D,atlas);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,extent,extent*3,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_MODE,GL_COMPARE_REF_TO_TEXTURE);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC,GL_LEQUAL);
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,atlas,0);
+            GLenum off=GL_NONE;
+            glDrawBuffers(1,&off);
+            glReadBuffer(GL_NONE);
+            if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
+                throw runtime_error("Shadow atlas incomplete");
+        } else glBindFramebuffer(GL_FRAMEBUFFER,shadowTarget);
+        GLuint pass=shadowProgram;
+        glEnable(GL_SCISSOR_TEST);
         glUseProgram(pass);
         glBindVertexArray(vao);
         glEnable(GL_DEPTH_TEST);
@@ -281,6 +294,10 @@ struct Scene::Impl {
         GLint basis=glGetUniformLocation(pass,"basis"),origin=glGetUniformLocation(pass,"origin");
         GLint lamp=glGetUniformLocation(pass,"lamp"),axis=glGetUniformLocation(pass,"face");
         for(int row=-1;row<int(lights.size());++row) {
+            if(row>=0 && (retained&(1u<<row)))continue;
+            if(row<0)glScissor(0,extent*2,extent,extent);
+            else glScissor(0,row*side,extent,side);
+            glClear(GL_DEPTH_BUFFER_BIT);
             auto pos=row<0?center:lights[row].pos;
             vector<const Draw*> casters;
             for(auto& d:draws) {
@@ -322,12 +339,11 @@ struct Scene::Impl {
             }
         }
         glDisable(GL_POLYGON_OFFSET_FILL);
+        glDisable(GL_SCISSOR_TEST);
         glDisable(GL_DEPTH_TEST);
         glBindVertexArray(0);
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         glUseProgram(0);
-        glDeleteFramebuffers(1,&fb);
-        glDeleteProgram(pass);
         if(glGetError()) throw runtime_error("Shadow pass failed");
     }
     GLuint post=0,target=0,color=0,depth=0;
@@ -360,6 +376,8 @@ struct Scene::Impl {
         glDeleteTextures(1,&color);
         glDeleteTextures(1,&depth);
         glDeleteTextures(1,&atlas);
+        glDeleteFramebuffers(1,&shadowTarget);
+        glDeleteProgram(shadowProgram);
         glDeleteFramebuffers(1,&target);
     }
 };
