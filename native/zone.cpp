@@ -396,6 +396,15 @@ Texture inlineImage(const string& name,span<const uint8_t> bytes) {
     string_view view(reinterpret_cast<const char*>(bytes.data()),bytes.size());
     auto p=view.find(name+'\0');
     require(p!=view.npos && p>=112,"Missing HUD image");
+    if(name=="t7_hud_zm_beastmode_grapplehook") {
+        // The map embeds this image under a material with a shared name.
+        size_t pos=p+328;
+        require(pos<=bytes.size() && bytes.size()-pos==4096 &&
+                le<uint16_t>(bytes.data()+pos-72)==64 && le<uint16_t>(bytes.data()+pos-70)==64 &&
+                le<uint32_t>(bytes.data()+pos-32)==4096 && le<uint32_t>(bytes.data()+pos-24)==99,
+                "Unsupported grapple HUD image");
+        return decode({name,"BC7_SRGB","image",64,64,4096},Bytes(bytes.begin()+pos,bytes.end()));
+    }
     auto h=bytes.data()+p;
     unsigned width=le<uint16_t>(h-72),height=le<uint16_t>(h-70),size=le<uint32_t>(h-32);
     size_t data=p+name.size()+1;

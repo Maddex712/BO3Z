@@ -53,7 +53,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private GLSurfaceView view;
     private Overlay overlay;
     private final Controls controls=new Controls();
-    private final int[] state=new int[23],previous=new int[23];
+    private final int[] state=new int[26],previous=new int[26];
     private long clock;
     private int width,height;
     private volatile boolean failed,background;
@@ -202,11 +202,12 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             frame(session,width,height,dt,controls.keys,controls.move,controls.strafe,controls.look,controls.pitch,state);
             // Don't redraw a paused, dead or ready screen at the panel refresh rate.
             if(state[0]==1 && !background)view.requestRender();
-            for(int i=0;i<sound.length;i++)if((state[11]&(1<<i))!=0 && sound[i]!=0)
+            long cues=Integer.toUnsignedLong(state[11]) | ((long)state[23]<<32);
+            for(int i=0;i<sound.length;i++)if((cues&(1L<<i))!=0 && sound[i]!=0)
                 audio.play(sound[i],.65f,.65f,1,0,1);
             if(!Arrays.equals(state,previous) || overlay.values[0]<0) {
                 if(state[0]!=previous[0] || state[4]!=previous[4] || state[12]!=previous[12] ||
-                   state[20]!=previous[20] || state[21]!=previous[21] || state[22]!=previous[22])
+                   state[20]!=previous[20] || state[21]!=previous[21] || state[22]!=previous[22] || state[24]!=previous[24])
                     Log.i("BO3Z","match "+Arrays.toString(state));
                 System.arraycopy(state,0,previous,0,state.length);
                 int[] copy=state.clone();
@@ -244,9 +245,12 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             move=ly+((held&2048)!=0?1:0)-((held&4096)!=0?1:0);
             strafe=lx+((held&8192)!=0?1:0)-((held&16384)!=0?1:0);
             look=rx*(.42f+.58f*Math.abs(rx));pitch=ry*(.42f+.58f*Math.abs(ry));
+            if((held&(TURN_LEFT|TURN_RIGHT))!=0)look=(held&TURN_LEFT)!=0?-.5f:.5f;
+            if((held&(LOOK_UP|LOOK_DOWN))!=0)pitch=(held&LOOK_UP)!=0?-.5f:.5f;
         }
         synchronized void reset(){held=0;pulses=PAUSE;trigger=aim=false;lx=ly=rx=ry=0;}
     }
+    private static final int TURN_LEFT=1<<17,TURN_RIGHT=1<<18,LOOK_UP=1<<19,LOOK_DOWN=1<<20;
     @Override public boolean onGenericMotionEvent(MotionEvent e){
         if(view!=null && e.isFromSource(InputDevice.SOURCE_JOYSTICK)){
             controls.stick(e);return true;
@@ -271,6 +275,10 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             case KeyEvent.KEYCODE_DPAD_RIGHT:case KeyEvent.KEYCODE_D:bit=overlay.values[0]==1?8192:65536;break;
             case KeyEvent.KEYCODE_W:bit=2048;break;
             case KeyEvent.KEYCODE_S:bit=4096;break;
+            case KeyEvent.KEYCODE_I:bit=LOOK_UP;break;
+            case KeyEvent.KEYCODE_J:bit=TURN_LEFT;break;
+            case KeyEvent.KEYCODE_K:bit=LOOK_DOWN;break;
+            case KeyEvent.KEYCODE_L:bit=TURN_RIGHT;break;
             case KeyEvent.KEYCODE_R:bit=16;break;
             case KeyEvent.KEYCODE_BUTTON_SELECT:
                 if(e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0){
@@ -293,7 +301,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private final class Overlay extends View {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final String[] pickups={"","MAX AMMO","DOUBLE POINTS","INSTA-KILL","NUKE"};
-        volatile int[] values=new int[23];
+        volatile int[] values=new int[26];
         Overlay(Typeface f){super(Play.this);values[0]=-1;p.setTypeface(f);p.setShadowLayer(4,1,2,0xff000000);}
         void line(Canvas c,String text,float x,float y,float size,int color){
             p.setTextSize(size);p.setColor(color);c.drawText(text,x,y,p);
@@ -338,6 +346,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             }
             if(v[3]<100)line(c,""+v[3]+" HP",173,h-28,22,0xffff6a52);
             String message=v[10]>0?"REVIVING   "+v[10]:
+                    v[20]==3?"LT   GRAPPLE":
                     v[20]==2?(v[19]>0?"B   SMASH CRATE":"X   TAKE SUMMONING KEY"):
                     v[20]==1?"X   BECOME THE BEAST   /   "+v[21]:v[19]>0?"":v[8]<0?"X   QUICK REVIVE   "+(-v[8]):
                     v[8]>2?"X   OPEN GATE   "+v[8]:v[8]==1?"X   RK5   500":v[8]==2?"X   RK5 AMMO   250":

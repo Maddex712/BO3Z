@@ -72,7 +72,10 @@ struct World {
     std::vector<Vec> entrances;
     std::array<Model,2> bodies,heads;
     Model revolver,hands;
-    Model burst,gate,summoningKey;
+    Model burst,gate,summoningKey,gargoyle;
+    struct Hook {Vec pos;float yaw;};
+    std::vector<Hook> hooks;
+    Texture hookIcon;
     std::array<Model,2> tentacles;
     std::array<ViewModel,2> beastRig;
     std::vector<Vec> basins;

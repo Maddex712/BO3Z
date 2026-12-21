@@ -65,6 +65,7 @@ struct MapProgram {
     int beastCharges=0;
     float mana=0;
     bool manaEmpty=false;
+    std::vector<float> hookReady;
     void changeCharges(int delta);
     void changeMana(float delta);
     std::map<uint32_t,int> serverFields,clientFields;
@@ -80,7 +81,7 @@ struct MapProgram {
     void resumeDistricts(const std::set<std::string>& flags);
 };
 // Runs the map-local startup exports with native zone bindings.
-MapProgram bootZod(int mapPatchFd,int sharedPatchFd,const std::vector<std::string>& districts);
+MapProgram bootZod(int mapPatchFd,int sharedPatchFd,const std::vector<std::string>& districts,size_t hooks);
 class Scripts {
     struct Impl;
     std::unique_ptr<Impl> impl;

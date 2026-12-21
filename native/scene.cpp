@@ -501,9 +501,10 @@ Scene::~Scene()=default;
 size_t Scene::textures() const {return impl->images.size();}
 
 unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
-                     const function<void(float,float)>& actors,span<const Vec> pickupLights,bool crateBroken) {
+                     const function<void(float,float)>& actors,span<const Vec> pickupLights,bool crateBroken,bool restart) {
     auto& r=*impl;
-    if(r.broken!=crateBroken) {
+    if(restart)r.visibleCenter={1e6f,1e6f,1e6f};
+    if(r.broken!=crateBroken || (restart && r.center!=r.start)) {
         r.broken=crateBroken;
         r.lights.clear();
         r.relight(r.broken?c.eye:r.start);

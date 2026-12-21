@@ -172,7 +172,7 @@ int main(int argc,char** argv) try {
         cout<<" candidates="<<cursor<<" sample="<<hex<<digest.value<<dec<<endl;
         if(name=="zm_zod") {
             auto w=t7::loadZod(Input(file).fd,catalog,info.images);
-            w.program=t7::bootZod(Input(dir/"zm_zod_patch.ff").fd,Input(dir/"zm_patch.ff").fd,w.districts);
+            w.program=t7::bootZod(Input(dir/"zm_zod_patch.ff").fd,Input(dir/"zm_patch.ff").fd,w.districts,w.hooks.size());
             if(w.basins.size()!=15 || w.keyCrate.size()!=2 || w.program.keyVisible ||
                w.program.beastCharges!=3 || w.program.mana!=1)throw runtime_error("Beast startup failed");
             {
@@ -273,15 +273,34 @@ int main(int argc,char** argv) try {
             if(w.entrances.size()!=4) throw runtime_error("Starting zone entries changed");
             t7::Retail assets(w,Input(dir/"zm_common.ff").fd,Input(dir/"en_core_ui.ff").fd);
             auto sounds=t7::samples(Input(dir/"snd/all/zm_common.all.sabl").fd,Input(dir/"snd/all/zm_zod.all.sabl").fd);
-            if(w.program.revivePrice!=500 || assets.hud.size()!=23 || assets.font.empty() || sounds.size()!=size_t(t7::Cue::count))
+            if(w.program.revivePrice!=500 || assets.hud.size()!=24 || assets.font.empty() || sounds.size()!=size_t(t7::Cue::count))
                 throw runtime_error("Unexpected HUD or sound bank");
             geometry.add(assets.font);
+            if(w.hooks.size()!=17 || w.program.hookReady.size()!=w.hooks.size() ||
+               w.gargoyle.counts.size()!=2 || w.gargoyle.images.size()!=2)
+                throw runtime_error("Incomplete grapple setup");
+            for(size_t i=0;i<w.hooks.size();i++)if(abs(w.program.hookReady[i]-float(i)*.05f)>.0001f)
+                throw runtime_error("Grapple script timing changed");
+            geometry.add(w.gargoyle.vertices);geometry.add(w.gargoyle.indices);
+            for(int i:w.gargoyle.images)geometry.add(catalog.image(i).rgba);
+            for(float x:{-1.f,-.998f,0.f,.99f,1.f}) {
+                auto target=t7::Vec{x*350,350*sqrt(1-x*x),7};
+                auto pose=assets.anchorClaw(w.beastRig[0],assets.grapplePull.frames.front(),target,1);
+                auto& joint=pose[94];
+                auto [a,b,c,d]=joint.rotation;
+                auto dir=t7::Vec{1-2*(b*b+c*c),2*(a*b+c*d),2*(a*c-b*d)};
+                for(int i=0;i<3;++i) {
+                    float diff=joint.translation[i]+dir[i]*w.beastRig[0].bind[94].translation[0]-target[i];
+                    if(!isfinite(diff) || abs(diff)>.001f)throw runtime_error("Claw anchor drift");
+                }
+            }
             for(auto& [key,image]:assets.hud) geometry.add(image.rgba);
             size_t poses=0;
             for(auto clip:{&assets.walk,&assets.alternate,&assets.attack,&assets.death,&assets.idle,&assets.fire,&assets.reload,
                            &assets.burstIdle,&assets.burstFire,&assets.burstReload,&assets.burstEmpty,&assets.melee,
                            &assets.beastIdle[0],&assets.beastIdle[1],&assets.beastStrike[0],&assets.beastRaise[0],
-                           &assets.beastRun[0],&assets.beastShock,&assets.keyIdle}) {
+                           &assets.beastRun[0],&assets.beastShock,&assets.keyIdle,
+                           &assets.grappleOut,&assets.grapplePull,&assets.grappleIn}) {
                 if(clip->frames.size()<2 || !(clip->fps>0)) throw runtime_error("Missing XAnim frames");
                 poses+=clip->frames.size();
             }
@@ -357,6 +376,35 @@ int main(int argc,char** argv) try {
             game.advance(1.f/60,{});
             if(game.beast || game.basin()>=0 || !game.scripts.manaEmpty || player.feet()!=human)
                 throw runtime_error("Automatic Beast return failed");
+            // Use a fixed street position to isolate grapple selection and
+            // cancellation from the full walking route tested by the viewer.
+            auto face=[&](t7::Vec target) {
+                auto p=game.camera.eye;
+                game.camera.yaw=atan2(target[1]-p[1],target[0]-p[0]);
+                game.camera.pitch=atan2(target[2]-p[2],hypot(target[0]-p[0],target[1]-p[1]));
+            };
+            for(bool cancel:{true,false}) {
+                game.reset();
+                player.reset(human);game.camera.eye=player.eye();
+                face(w.basins.at(2));game.advance(1.f/60,{.interact=true});
+                for(int i=0;i<55;i++)game.advance(1.f/60,{});
+                face(w.hooks.at(8).pos);
+                if(!game.beast || game.hookTarget()>=0)throw runtime_error("Grapple through obstruction");
+                player.reset({2264,-5332,130});game.camera.eye=player.eye();
+                face(w.hooks[8].pos);
+                game.advance(1.f/120,{.aim=true});
+                for(int i=0;i<33;i++)game.advance(1.f/60,{});
+                if(game.pulling!=8 || player.grounded())throw runtime_error("Short grapple tap lost");
+                if(cancel)game.advance(1.f/60,{.interact=true});
+                else {
+                    for(int i=0;i<65;i++)game.advance(1.f/60,{.aim=true});
+                    if(game.pulling>=0 || !player.grounded() || abs(player.feet()[2]-382.5f)>2)
+                        throw runtime_error("Unsafe grapple landing");
+                    game.advance(1.f/60,{.interact=true});
+                }
+                if(game.beast || game.pulling>=0 || !player.grounded() || player.feet()!=human)
+                    throw runtime_error("Failed grapple return");
+            }
             if(w.brushes.size()<33000 || w.placed<58000) throw runtime_error("Placement or collision regression");
             cout<<"world="<<w.checkedSurfaces<<" static="<<w.fixedSurfaces
                 <<" triangles="<<w.fixedTriangles<<" spawns="<<w.spawns.size()

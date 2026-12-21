@@ -278,6 +278,23 @@ void Walker::reset(Vec p){impl->reset(p);}
 Vec Walker::feet() const{return impl->pos;}
 Vec Walker::eye() const{auto p=feet();p[2]+=60;return p;}
 bool Walker::grounded() const{return impl->grounded;}
+bool Walker::clearPull(Vec start,Vec end) const {
+    auto d=sub(end,start);
+    float len=hypot(d[0],d[1],d[2]);
+    if(len<.01f)return true;
+    for(auto& v:d)v/=len;
+    // Sweep the player's center and both shoulders along the pull.
+    float side=(radius-2)/max(.001f,hypot(d[0],d[1]));
+    for(float z:{5.f,height*.5f,height-3})for(float s:{0.f,side,-side}) {
+        Vec p{start[0]-s*d[1],start[1]+s*d[0],start[2]+z};
+        if(impl->trace(p,d,len)<len-.01f)return false;
+    }
+    return true;
+}
+void Walker::pull(Vec p,bool landed) {
+    impl->pos=p;impl->grounded=landed;
+    impl->vz=impl->remainder=0;
+}
 float Walker::trace(Vec p,Vec d,float range) const{return impl->trace(p,d,range);}
 bool Walker::stand(Vec& p) {
     impl->refresh(p);

@@ -64,6 +64,7 @@ vector<Vec> starts(string_view text,World& world) {
         bool barrier=value("classname")=="zbarrier_zm_zod_gate_scissor";
         bool revive=name=="zm_perk_machine" && note=="specialty_quickrevive" && value("model")=="p7_zm_vending_revive";
         bool kiosk=name=="beast_mode_kiosk" && value("model")=="p7_zm_zod_beast_basin";
+        bool hook=name=="grapple_target" && value("model")=="p7_zm_zod_beast_gargoyle";
         bool crate=value("scriptbundlename")=="p7_fxanim_zm_zod_crate_breakable_03_start_bundle";
         bool unlock=name=="unlock_quest_key" && note=="beast_melee_only";
         bool key=name=="quest_key_pickup" && value("model")=="p7_fxanim_zm_zod_summoning_key_mod";
@@ -71,7 +72,7 @@ vector<Vec> starts(string_view text,World& world) {
         bool omni=value("classname")=="build_light" && value("PRIMARY_TYPE")=="PRIMARY_OMNI";
         bool candle=fx.starts_with("light/fx_light_candle_");
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
-        if(!kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
+        if(!hook && !kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
            !burst && name!="initial_spawn_points")continue;
         auto p=item.find("\"origin\" \"");
         Vec v{};
@@ -79,6 +80,11 @@ vector<Vec> starts(string_view text,World& world) {
               &v[0],&v[1],&v[2])==3,"Missing spawn coordinates");
         for(float x:v) check(isfinite(x) && abs(x)<50000,"Invalid spawn coordinates");
         if(kiosk)world.basins.push_back(v);
+        else if(hook) {
+            float yaw=0;
+            check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1 && isfinite(yaw),"Missing grapple orientation");
+            world.hooks.push_back({v,yaw*.01745329252f});
+        }
         else if(unlock)world.crateTrigger=v;
         else if(key)world.keyPos=v;
         else if(crate)world.cratePos=v;
@@ -839,12 +845,13 @@ void placeRevive(World& w,const Region& r,const Catalog& catalog,unsigned imageC
     }
     w.transforms.push_back(t);
 }
-void beastModels(World& w,const Region& arms,const Region& orb,
+void beastModels(World& w,const Region& arms,const Region& orb,const Region& gargoyle,
                  const Catalog& catalog,unsigned imageCount) {
     Images images;
     for(unsigned i=0;i<imageCount;++i) {
         const auto& name=catalog.imageName(i);
-        if(!name.starts_with("i_wpn_t7_zmb_zod_tentacle_") && !name.starts_with("i_mtl_p7_zm_zod_"))continue;
+        if(!name.starts_with("i_wpn_t7_zmb_zod_tentacle_") && !name.starts_with("i_mtl_p7_zm_zod_") &&
+           !name.starts_with("i_mlt_p7_zm_zod_beast_gargoyle"))continue;
         auto [it,fresh]=images.emplace(name,i);
         if(!fresh && catalog.imagePixels(it->second)<65536 && catalog.imagePixels(it->second)<catalog.imagePixels(i))
             it->second=i;
@@ -872,6 +879,10 @@ void beastModels(World& w,const Region& arms,const Region& orb,
     w.keyRig.names=w.bloodhound.names;
     appendRig(w.keyRig,orb,0xc602a6e,"p7_fxanim_zm_zod_summoning_key_mod",41);
     mesh(w.summoningKey,orb,0xc6034de,"p7_fxanim_zm_zod_summoning_key_lod",true);
+    mesh(w.gargoyle,gargoyle,0xc79bc9f,"p7_zm_zod_beast_gargoyle_lod0",false);
+    check(w.gargoyle.counts.size()==2 && w.hooks.size()==17,"Missing grapple targets");
+    w.gargoyle.images={int(images.at("i_mlt_p7_zm_zod_beast_gargoyle_c")),
+                       int(images.at("i_mlt_p7_zm_zod_beast_gargoyle_glow_e"))};
     check(w.keyCrate.size()==2 && w.summoningKey.counts.size()==20 && w.basins.size()==15,
           "Unsupported quest assets");
     for(int i=0;i<20;i++) {
@@ -967,10 +978,12 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region viewTracks(0x7cb8400,0x7cc3b6f);
     Region revive(0x4d82000,0x4d82800);
     Region power(0x4f5c800,0x4f77800);
+    Region gargoyle(0xc79bc00,0xc79ce00);
+    Region hookIcon(0x57d5300,0x57d64d8);
     Region arms(0x5416700,0x5605000),orb(0xc602800,0xc604000),keyIdle(0x6e96d00,0x6e97200);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -981,6 +994,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
           mesh.get<uint32_t>(elements+indices*2+56)==fixed,"Unsupported zm_zod geometry layout");
     World world;
     world.spawns=starts(entities.view(),world);
+    world.hookIcon=inlineImage("t7_hud_zm_beastmode_grapplehook",hookIcon.data);
     actors(world,characters,body,pistol,packages,imageCount);
     readRig(world,body,strings);
     // Preserve the map weapon rig until the shared hand skeleton is available.
@@ -1039,7 +1053,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     placeProps(world,dir,models,placements,packages,imageCount,aliases);
     placeRevive(world,revive,packages,imageCount);
     powerModels(world,power,packages,imageCount);
-    beastModels(world,arms,orb,packages,imageCount);
+    beastModels(world,arms,orb,gargoyle,packages,imageCount);
     world.keyRig.tracks=std::move(keyIdle.data);
     world.beastRig[0].tracks=std::move(arms.data);
     loadBrushes(world,clip);

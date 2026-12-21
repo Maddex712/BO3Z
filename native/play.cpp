@@ -27,7 +27,7 @@ struct Runtime {
         auto info=catalog.select("zm_zod");
         if(info.missing)throw runtime_error(to_string(info.missing)+" missing map objects. Check the zone folder.");
         world=loadZod(map,catalog,info.images);
-        world.program=bootZod(patch,shared,world.districts);
+        world.program=bootZod(patch,shared,world.districts,world.hooks.size());
         logInfo(("Map startup executed "+to_string(world.program.instructions)+" instructions, "+
                  to_string(world.program.waits.size())+" district threads waiting").c_str());
         loadWallBuy(world,core,catalog,info.images);
@@ -116,8 +116,8 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
         }
         a.actors->draw(*a.scene,g,w,h);
         if(a.playing)a.actors->panels(g,w,h);
-        uint32_t events=0;
-        if(a.playing || !g.health)for(auto cue:g.sounds)events|=1u<<int(cue);
+        uint64_t events=0;
+        if(a.playing || !g.health)for(auto cue:g.sounds)events|=uint64_t(1)<<int(cue);
         if(a.playing || !g.health)g.sounds.clear();
         auto gate=g.atGate();
         jint data[]={a.playing?1:(!g.health?3:g.elapsed>0?2:0),g.round,g.points,g.health,
@@ -126,7 +126,8 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
                      jint(events),g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district,
                      g.pickupMessage>0?g.pickupId:0,int(ceil(g.doublePoints)),int(ceil(g.instaKill)),
                      g.beast?max(1,int(ceil(g.scripts.mana*Solo::beastTime))):0,
-                     g.nearKey()?2:g.basin()>=0?1:0,g.scripts.beastCharges,g.hasKey};
+                     g.hookTarget()>=0?3:g.nearKey()?2:g.basin()>=0?1:0,g.scripts.beastCharges,g.hasKey,
+                     jint(events>>32),g.pulling,int(g.camera.eye[2])};
         env->SetIntArrayRegion(state,0,std::size(data),data);
     }catch(const exception& e){error(env,e);}
 }

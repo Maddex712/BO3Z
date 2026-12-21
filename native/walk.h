@@ -13,6 +13,8 @@ public:
     // Queries use the same solid triangles and brush hulls as the player.
     float trace(Vec start,Vec unitDirection,float range) const;
     bool stand(Vec& feet);
+    bool clearPull(Vec start,Vec end) const;
+    void pull(Vec feet,bool landed);
     void reset(Vec spawn);
     void breakCrate(bool broken);
     void move(float seconds,float vx,float vy,bool jump=false);

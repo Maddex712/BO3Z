@@ -205,7 +205,60 @@ Vec Retail::head(int id,float stride,float windup) const {
     for(int i=0;i<3;i++)pos[i]+=joint.translation[i];
     return pos;
 }
+Pose Retail::anchorClaw(const ViewModel& rig,const Pose& clip,Vec target,float reach) const {
+    // Each animation is authored at a fixed distance. Fit the main chain
+    // to the world anchor in view space, retaining the clip's curls and
+    // keeping all three articulated claws together at the flash joint.
+    constexpr unsigned chain[]={4,9,14,19,24,29,34,39,44,49,54,59,64,69,74,79,81,83,85,87,89,90,91,92,93,94};
+    Pose out=clip;
+    auto joint=[&](unsigned i) {
+        Vec p=rotate(clip[i].rotation,rig.bind[i].translation);
+        for(int k=0;k<3;k++)p[k]+=clip[i].translation[k];
+        return p;
+    };
+    Vec base=joint(chain[0]),tip=joint(94);
+    reach=clamp(reach,0.f,1.f);
+    // The bind chain runs along +X. Turn each cross section to face
+    // the new tangent so the bent source pose cannot fold it inside out.
+    Vec axis{};
+    for(int k=0;k<3;k++)axis[k]=target[k]-base[k];
+    float length=hypot(axis[0],axis[1],axis[2]);
+    if(length<1)return out;
+    for(auto& x:axis)x/=length;
+    Quat facing=axis[0]<-.997f?Quat{0,0,1,0}:unit({0,-.5f*axis[2],.5f*axis[1],.5f+.5f*axis[0]});
+    auto set=[&](unsigned i,Quat q,Vec end) {
+        auto orig=clip[i].rotation;
+        float dot=0;
+        for(int k=0;k<4;k++)dot+=orig[k]*q[k];
+        for(int k=0;k<4;k++)q[k]=lerp(orig[k],dot<0?-q[k]:q[k],reach);
+        auto& result=out[i];
+        result.rotation=unit(q);
+        Vec pivot=rotate(result.rotation,rig.bind[i].translation),p=joint(i);
+        for(int k=0;k<3;k++)result.translation[k]=lerp(p[k],end[k],reach)-pivot[k];
+    };
+    for(unsigned j=0;j<size(chain);++j) {
+        float t=float(j)/(size(chain)-1);
+        Vec p=joint(chain[j]);
+        for(int k=0;k<3;k++) {
+            float bend=p[k]-lerp(base[k],tip[k],t);
+            p[k]=lerp(base[k],target[k],t*t)+.13f*bend;
+        }
+        set(chain[j],facing,p);
+    }
+    auto adjust=mul(facing,conjugate(clip[94].rotation));
+    for(unsigned i=95;i<rig.rig.size();++i) {
+        Vec p=joint(i);
+        for(int k=0;k<3;k++)p[k]-=tip[k];
+        p=rotate(adjust,p);
+        for(int k=0;k<3;k++)p[k]+=target[k];
+        set(i,mul(adjust,clip[i].rotation),p);
+    }
+    return out;
+}
 Retail::Retail(const World& world,int commonFd,int uiFd) {
+    auto& right=world.beastRig[0].rig;
+    check(right.size()==107 && right[4].name=="tag_tentacle_main_01" &&
+          right[93].name=="tag_tentacle_main_25" && right[94].name=="tag_flash","Invalid grapple arm");
     auto b=zone(commonFd,80628036);
     const auto names=scriptNames(b);
     walk=decodeClip(world.rig,b,names,"ai_zombie_walk_v1",0x2b56d97,90);
@@ -240,11 +293,17 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
         beastRaise[i]=clip("raise",0x547dc94);
         beastRun[i]=clip("sprint_loop",0x54aec08);
         if(i)beastShock=clip("left_shock_out",0x55f9c99);
+        else {
+            grappleOut=clip("grapple_out",0x5468286);
+            grapplePull=clip("grapple_pull",0x545644c);
+            grappleIn=clip("grapple_in",0x545f933);
+        }
     }
     auto& key=world.keyRig;
     keyIdle=decodeClip(key.rig,key.tracks,key.names,"p7_fxanim_zm_zod_summoning_key_idle_anim",
                        0x6e96eac-0x6e96d00,36,&key.bind);
     auto take=[&](string suffix){hud[suffix]=inlineImage("uie_t7_zm_hud_"+suffix,b);};
+    hud.emplace("grapple",world.hookIcon);
     for(int i=1;i<=5;i++)take("rnd_mrk"+to_string(i)+"def");
     for(int i=0;i<=9;i++)take("rnd_nmbr"+to_string(i));
     for(auto key:{"panel_ammo","panel_rnd","ammo_elmclipamo","ammo_elmttlamo"})take(key);
@@ -336,6 +395,10 @@ vector<Sample> samples(int fd,int levelFd) {
     add(626,"crate_small_break.");
     add(627,"shock_charge.");
     add(660,"beastmode_melee_00.");
+    add(646,"grapple_fire_00.");
+    add(648,"grapple_imp_00.");
+    add(651,"grapple_pullin_00.");
+    add(653,"grapple_retract.");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

@@ -162,6 +162,7 @@ ScriptStats resolve(const Registry& common,const Registry& local,const string& r
 // PC v1c opcode aliases used by the supported map exports. Decode locally,
 // never jump to bytecode addresses or install executable code.
 enum class Op {
+    Wait,
     CheckClearParams,PreScriptCall,GetZero,GetString,
     ScriptFunctionCall,DecTop,GetByte,IW_GetLevel,
     IW_EvalLevelFieldVariableRef,SetVariableField,End,ScriptMethodThreadCall,
@@ -377,6 +378,20 @@ Op decode(uint16_t op) {
         return Op::EvalLocalVariableCached;
     case 0x1a19:
         return Op::GetInteger;
+    case 0x1d2:return Op::SafeCreateLocalVariables;
+    case 0x168e:case 0x127d:case 0x2bd:case 0x439:return Op::EvalLocalVariableRefCached;
+    case 0x1500:return Op::FirstArrayKey;
+    case 0xa90:return Op::IsDefined;
+    case 0x187e:return Op::JumpOnFalse;
+    case 0x111e:case 0xb68:case 0x16a6:case 0x574:case 0x14cd:return Op::EvalLocalVariableCached;
+    case 0x1ac6:return Op::EvalArray;
+    case 0x4c8:return Op::NextArrayKey;
+    case 0x1b95:case 0x60a:return Op::SetVariableField;
+    case 0x1b7c:return Op::GetByte;
+    case 0x1e7e:case 0x92e:return Op::ScriptMethodCall;
+    case 0xe3e:return Op::GetFloat;
+    case 0x1df9:return Op::Wait;
+    case 0x1ef8:return Op::Jump;
     default:throw runtime_error("Unimplemented GSC opcode "+to_string(op));
     }
 }
@@ -449,6 +464,10 @@ struct Machine {
             out.waits.at(self).frames.push_back(std::move(saved));
         };
         const bool player=self=="@solo";
+        const bool grapple=symbol==0x44f3945c;
+        size_t entities=grapple?out.hookReady.size():districts.size();
+        float readyTime=0;
+        int pendingHook=-1;
         auto number=[](const Value& v){return holds_alternative<float>(v)?get<float>(v):float(get<int>(v));};
         const auto startCount=out.instructions;
         unsigned frame=0;
@@ -460,6 +479,13 @@ struct Machine {
             check(++out.instructions-startCount<=8192 && stack.size()<=12,"GSC startup budget exceeded");
             auto site=pc;auto op=decode(h(pc));pc+=2;
             switch(op) {
+            case Op::Wait:{
+                // This initialization thread only waits between registrations.
+                // Schedule the results on the match clock without blocking load.
+                float delay=get<float>(pop());
+                check(grapple && stack.empty() && delay>0 && delay<=1 && pendingHook<0,"Invalid grapple delay");
+                readyTime+=delay;break;
+            }
             case Op::CheckClearParams:check(stack.empty(),"Unexpected arguments");break;
             case Op::SafeCreateLocalVariables:{
                 unsigned count=field<uint8_t>(b,pc++);
@@ -568,14 +594,14 @@ struct Machine {
                 check(get<Array>(pop())==Array::Entities,"Unknown iterator source");
                 int prev=op==Op::FirstArrayKey?-1:get<int>(pop());
                 check(prev>=-1 && prev<4096,"Invalid district key");
-                if(size_t(prev+1)<districts.size())stack.emplace_back(prev+1);
+                if(size_t(prev+1)<entities)stack.emplace_back(prev+1);
                 else stack.emplace_back(monostate{});
                 break;
             }
             case Op::EvalArray:
                 if(get<Array>(pop())==Array::Entities) {
                     unsigned i=get<int>(pop());
-                    check(i<districts.size(),"Missing district");
+                    check(i<entities,"Missing map entity");
                     stack.emplace_back(Entity{i});
                 } else {
                     auto it=named.find(get<string>(pop()));
@@ -587,6 +613,7 @@ struct Machine {
                 check(!stack.empty() && holds_alternative<Entity>(stack.back()),"Invalid script object");break;
             case Op::EvalFieldVariable:
                 aligned(4);check(u(pc)==0xcaae374e,"Unknown district attribute");pc+=4;
+                check(!grapple,"Invalid grapple field");
                 stack.emplace_back(districts[get<Entity>(pop()).index]);break;
             case Op::IsDefined:stack.emplace_back(int(!holds_alternative<monostate>(pop())));break;
             case Op::Jump:case Op::JumpOnTrue:case Op::JumpOnFalse:{
@@ -608,11 +635,16 @@ struct Machine {
                 auto f=calls.at(site);
                 string receiver;
                 bool quest=self=="@key";
+                int hook=-1;
+                if(grapple && op==Op::ScriptMethodCall)hook=int(get<Entity>(pop()).index);
                 if(quest && op==Op::ScriptMethodCall && !level) {
                     receiver=get<string>(pop());
                     check(receiver=="quest_key_pickup","Unknown quest receiver");
                 }
-                if(op==Op::ScriptMethodThreadCall && !level)receiver=districts[get<Entity>(pop()).index];
+                if(op==Op::ScriptMethodThreadCall && !level) {
+                    check(!grapple,"Invalid grapple thread");
+                    receiver=districts[get<Entity>(pop()).index];
+                }
                 ++pc;aligned(8);
                 check(frame && stack.size()==f.arity && pc+8<=stop && u(pc)==f.symbol,
                       "Bad map function call");
@@ -621,7 +653,17 @@ struct Machine {
                 auto str=[&](int i){return get<string>(stack.at(i));};
                 auto num=[&](int i){return get<int>(stack.at(i));};
                 Value result=0;
-                if(quest) {
+                if(grapple && hook>=0) {
+                    if(f.space==0x71e9cb84 && f.symbol==0x74d6b22f) {
+                        check(str(0)=="bminteract" && num(1)==3 && pendingHook<0,"Bad grapple client field");
+                        pendingHook=hook;
+                    } else {
+                        check(f.space==0xbcfa45b0 && f.symbol==0x422037f5 && !f.arity && pendingHook==hook &&
+                              out.hookReady.at(hook)<0,"Unknown grapple registration");
+                        out.hookReady[hook]=readyTime;
+                        pendingHook=-1;
+                    }
+                } else if(quest) {
                     if(level && f.space==0xad23e503 && f.symbol==0x1ab5ebec) {
                         check(str(0)=="initial_blackscreen_passed","Unknown quest startup signal");
                     } else if(f.space==0x1f61c67f && f.symbol==0x6ada35ba) {
@@ -679,7 +721,7 @@ struct Machine {
                     run(f.symbol,depth+1,stack,receiver);
                 } else if(op==Op::ScriptFunctionCall && f.space==0xbcfa45b0 && f.type==34) {
                     if(f.symbol==0x99201f25) {
-                        check(str(0)=="district_area" && str(1)=="targetname","Unsupported entity query");
+                        check(str(0)==(grapple?"grapple_target":"district_area") && str(1)=="targetname","Unsupported entity query");
                         result=Array::Entities;
                     } else if(f.symbol==0x34cf312d) {
                         run(f.symbol,depth+1,stack,self);
@@ -719,7 +761,7 @@ struct Machine {
 };
 } // namespace
 
-MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts) {
+MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t hooks) {
     auto modules=readModules(fd);
     MapProgram out;
     out.code=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod.gsc").bytecode));
@@ -729,6 +771,10 @@ MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts) {
     server.run(0x8e134dbe);
     client.run(0x8e134dbe);
     server.run(0xaec34876);
+    check(hooks && hooks<=128,"Bad grapple target count");
+    out.hookReady.assign(hooks,-1);
+    server.run(0x44f3945c);
+    for(float time:out.hookReady)check(time>=0,"Grapple target not initialized");
     Machine revive(modules.at("scripts/zm/_zm_perk_quick_revive.gsc").bytecode,out,out.serverFields);
     revive.run(0x72474405);
     out.revivePrice=revive.returnValue;

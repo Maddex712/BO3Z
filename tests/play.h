@@ -89,6 +89,57 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     match.start();
     check(!game.hasKey && !game.crateBroken && game.scripts.beastCharges==3,"Quest state survived reset");
     cout<<"PASS basin, Beast mana, melee lock, human return and Summoning Key"<<endl;
+    // Practice opens the gate. Walk from Junction to the alley basin and
+    // back through the gate, keeping the human body at the basin.
+    game.selectDistrict(1);match.start();
+    auto walkTo=[&](float x,float y) {
+        for(int i=0;i<400;i++) {
+            auto p=game.player.feet();
+            if(hypot(x-p[0],y-p[1])<6)return;
+            game.camera.pitch=0;game.camera.yaw=atan2(y-p[1],x-p[0]);
+            match.update(1.f/60,{.forward=1,.sprint=true});
+        }
+        throw runtime_error("Grapple route blocked");
+    };
+    walkTo(2303,-5331);walkTo(1118,-5331);
+    approachQuest(nearest,false);
+    human=game.player.feet();
+    match.update(1.f/60,{.interact=true});
+    check(game.beast,"No Beast on grapple approach");
+    walkTo(1118,-5331);walkTo(2264,-5332);
+    check(game.hookTarget()<0,"Grapple locked when facing away");
+    auto faceHook=[&] {
+        auto p=game.camera.eye,d=game.map.hooks.at(8).pos;
+        game.camera.yaw=atan2(d[1]-p[1],d[0]-p[0]);
+        game.camera.pitch=atan2(d[2]-p[2],hypot(d[0]-p[0],d[1]-p[1]));
+    };
+    faceHook();
+    check(game.hookTarget()==8,"Junction grapple lock failed");
+    draw("grapple-lock");
+    sound.play(game);
+    match.update(1.f/60,{.aim=true});
+    check(game.pulling==8,"Grapple launch rejected");
+    for(int i=0;i<32;i++)match.update(1.f/60,{});
+    check(!game.player.grounded() && game.player.feet()[2]>200,"No grapple lift");
+    draw("grapple-flight");
+    match.pause();auto air=game.player.feet();
+    for(int i=0;i<60;i++)match.update(1.f/60,{});
+    check(air==game.player.feet(),"Grapple advanced during pause");match.start();
+    for(int i=0;i<68;i++)match.update(1.f/60,{});
+    auto landed=game.player.feet();
+    check(game.pulling<0 && game.beast && game.player.grounded() && landed[2]>375 && landed[2]<390 &&
+          game.mag==8 && game.scripts.beastCharges==2,"Grapple did not land on balcony");
+    for(auto cue:{t7::Cue::grappleFire,t7::Cue::grappleHit,t7::Cue::grapplePull,t7::Cue::grappleRetract})
+        check(find(game.sounds.begin(),game.sounds.end(),cue)!=game.sounds.end(),"Missing grapple event");
+    sound.play(game);
+    game.camera.pitch=0;game.camera.yaw=3.14159265f;
+    for(int i=0;i<30;i++)match.update(1.f/60,{.forward=1});
+    check(game.player.feet()[0]<landed[0]-24,"Stuck after grapple");
+    draw("grapple-landed");
+    match.update(1.f/60,{.interact=true});
+    check(!game.beast && game.player.feet()==human && game.hookTarget()<0,"Bad return from grapple");
+    cout<<"PASS Junction grapple, airborne pause, balcony walk and return at "<<landed[2]<<endl;
+    game.selectDistrict(0);match.start();
     check(spawn!=title,"Start screen did not clear");
     game.kick=.09f;
     check(draw("fire")!=spawn,"Missing fire animation");

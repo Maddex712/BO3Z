@@ -44,6 +44,10 @@ struct Solo {
     bool nearKey() const;
     bool beast=false,crateBroken=false,hasKey=false;
     float transformed=0,shock=0;
+    int hookTarget() const;
+    int pulling=-1;
+    float pullTime=0,travelTime=0;
+    static constexpr float castTime=.35f,retractTime=.33f;
     static constexpr float beastTime=25;
     bool quickRevive=false;
     int revivesUsed=0;
@@ -76,6 +80,10 @@ private:
     Vec humanFeet{};
     Camera humanView{};
     unsigned manaTicks=0;
+    Vec pullStart{},pullTop{},pullEnd{};
+    bool aimHeld=false;
+    bool startPull(int hook);
+    void advancePull();
     std::set<int> usedBasins;
     void endBeast();
     bool beastInput(Input& input);

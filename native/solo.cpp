@@ -265,6 +265,7 @@ void Solo::reset() {
     pending={};lethal=headshot=false;
     recovery=0;revivesUsed=0;quickRevive=false;
     beast=crateBroken=hasKey=false;
+    pulling=-1;aimHeld=false;pullTime=travelTime=0;
     usedBasins.clear();transformed=shock=0;manaTicks=0;
     drops.clear();bag.clear();
     doublePoints=instaKill=pickupMessage=0;
@@ -317,11 +318,92 @@ bool Solo::nearKey() const {
     return dot(v,{cos(y)*cos(p),sin(y)*cos(p),sin(p)})>.74f && player.trace(camera.eye,v,d)>d-24;
 }
 void Solo::endBeast() {
+    pulling=-1;aimHeld=false;
     beast=false;transformed=shock=knife=0;cooldown=.25f;
     player.reset(humanFeet);camera=humanView;camera.eye=player.eye();
     invincible=2;
     for(auto& e:enemies){e.windup=0;e.cooldown=1;}
     beginSearch();
+}
+int Solo::hookTarget() const {
+    if(!beast || pulling>=0 || cooldown>0)return -1;
+    Vec dir{cos(camera.yaw)*cos(camera.pitch),sin(camera.yaw)*cos(camera.pitch),sin(camera.pitch)};
+    float best=.978f;
+    int result=-1;
+    for(int i=0;i<int(map.hooks.size());i++) {
+        if(elapsed<scripts.hookReady.at(i))continue;
+        auto v=delta(map.hooks[i].pos,camera.eye);
+        float len=sqrt(dot(v,v));
+        if(len<95 || len>1450)continue;
+        for(auto& x:v)x/=len;
+        float score=dot(v,dir);
+        if(score>best && player.trace(camera.eye,v,len)>len-12) {
+            best=score;result=i;
+        }
+    }
+    return result;
+}
+bool Solo::startPull(int hook) {
+    auto& target=map.hooks.at(hook);
+    pullStart=player.feet();
+    // The target origin is above the walkway. Find the floor in the
+    // direction of the approach, then check clearance over its lip.
+    float a=atan2(pullStart[1]-target.pos[1],pullStart[0]-target.pos[0]);
+    for(float r:{16.f,0.f,32.f,48.f}) {
+        Vec p=target.pos;
+        p[0]+=r*cos(a);p[1]+=r*sin(a);p[2]-=27;
+        float down=player.trace(p,{0,0,-1},420);
+        if(down>=420)continue;
+        p[2]-=down;
+        if(!player.stand(p))continue;
+        for(float lift:{24.f,48.f,80.f,112.f}) {
+            Vec top=p;
+            top[2]+=lift;
+            float len=distance(top,pullStart);
+            float offset=min(.45f,32/max(len,1.f));
+            for(int j=0;j<2;j++)top[j]+=offset*(pullStart[j]-p[j]);
+            auto clear=[&](Vec from,Vec to) {
+                int steps=1+int(distance(from,to)/24);
+                Vec prev=from;
+                for(int i=1;i<=steps;i++) {
+                    Vec q;
+                    for(int j=0;j<3;j++)q[j]=from[j]+(to[j]-from[j])*float(i)/steps;
+                    if(blocked(prev,q))return false;
+                    prev=q;
+                }
+                return player.clearPull(from,to);
+            };
+            if(!clear(top,p) || !clear(pullStart,top))continue;
+            pulling=hook;pullEnd=p;pullTop=top;pullTime=0;pace=0;
+            travelTime=clamp(hypot(len,top[2]-pullStart[2])/910.f,.4f,1.65f);
+            sounds.push_back(Cue::grappleFire);
+            return true;
+        }
+    }
+    return false;
+}
+void Solo::advancePull() {
+    float old=pullTime;
+    pullTime+=dt;
+    if(pullTime<castTime)return;
+    if(old<castTime) {
+        sounds.push_back(Cue::grappleHit);
+        sounds.push_back(Cue::grapplePull);
+    }
+    bool landing=pullTime>=castTime+travelTime;
+    if(landing && old<castTime+travelTime)sounds.push_back(Cue::grappleRetract);
+    float t=landing?(pullTime-castTime-travelTime)/retractTime:(pullTime-castTime)/travelTime;
+    float f=clamp(t,0.f,1.f);
+    f=landing?f*f:f*f*(3-2*f);
+    Vec from=landing?pullTop:pullStart,to=landing?pullEnd:pullTop;
+    Vec p;
+    for(int i=0;i<3;i++)p[i]=from[i]+(to[i]-from[i])*f;
+    bool done=landing && t>=1;
+    player.pull(done?pullEnd:p,done);
+    camera.eye=player.eye();
+    if(done) {
+        pulling=-1;cooldown=.25f;beginSearch();
+    }
 }
 bool Solo::beastInput(Input& in) {
     if(!beast && in.interact) {
@@ -345,6 +427,13 @@ bool Solo::beastInput(Input& in) {
     if(in.interact || scripts.manaEmpty) {
         endBeast();return true;
     }
+    bool cast=in.aim && !aimHeld;
+    aimHeld=in.aim;
+    if(cast) {
+        int hook=hookTarget();
+        if(hook>=0)startPull(hook);
+    }
+    if(pulling>=0) {advancePull();return true;}
     if(!cooldown && in.melee) {
         knife=.8f;cooldown=.8f;sounds.push_back(Cue::lunge);
         if(nearKey()) {
@@ -656,6 +745,7 @@ void Solo::tick(Input input) {
 }
 void Solo::advance(float seconds,Input in) {
     pending.jump|=in.jump;pending.melee|=in.melee;pending.fire|=in.fire;
+    pending.aim|=in.aim;
     pending.supply|=in.supply;pending.reload|=in.reload;
     pending.interact|=in.interact;pending.swapGun|=in.swapGun;
     accumulator+=clamp(seconds,0.f,.25f);
@@ -663,7 +753,9 @@ void Solo::advance(float seconds,Input in) {
         in.jump=pending.jump;in.melee=pending.melee;in.fire=pending.fire;
         in.supply=pending.supply;in.reload=pending.reload;
         in.interact=pending.interact;in.swapGun=pending.swapGun;
-        tick(in);
+        Input step=in;
+        step.aim|=pending.aim;
+        tick(step);
         pending={};
         accumulator-=dt;
     }

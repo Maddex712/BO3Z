@@ -21,7 +21,7 @@ uniform vec2 zoom;
 uniform int kind;
 uniform vec4 jRot[110];
 uniform vec3 jPos[110];
-uniform float yaw,clockTime,aim,sway;
+uniform float yaw,clockTime,aim,sway,armSide;
 uniform vec3 alignView;
 out vec2 uv;
 out vec3 pos;
@@ -54,12 +54,15 @@ void main(){
     if((kind>=2 && kind<=4) || kind==9){
         // First-person view uses its own depth range and field of view.
         skin(v);
-        if(kind==9)v+=vec3(0.,0.,-.6);
+        if(kind==9)v+=vec3(0.,armSide*10.*(1.-smoothstep(5.,17.,v.x)),-.6);
         else v+=vec3(-3.,-.8+sway,-2.2+.06*sin(clockTime*2.7))+aim*alignView;
         pos=v;
-        gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,v.x*1.005-.501,v.x);
+        // The tentacle roots wrap behind the camera during a sprint.
+        // Clip that section before it fills the view at the weapon near plane.
+        float z=kind==9?v.x*1.02-10.1:v.x*1.005-.501;
+        gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,z,v.x);
     } else {
-        if(kind==5 || kind==8)surfaceNormal=meshNormal.xyz*2.-1.;
+        if(kind==5 || kind==8 || kind==12 || kind==13)surfaceNormal=meshNormal.xyz*2.-1.;
         else if(kind==0 || kind==10 || kind==11)skin(v);
         else {
             v=pose(position,39);
@@ -116,6 +119,10 @@ void main(){
         color=vec4(brass*(.81+.74*diffuse)+spec+vec3(.31,.17,.48)*rim+vec3(.42,.22,.055)*flinch,1.);
         return;
     }
+    if(kind==13) {
+        color=vec4(albedo.rgb*(.45+flinch*2.4),1.);
+        return;
+    }
     if(albedo.a<.36) discard;
     if(kind==9) {
         color=vec4(albedo.rgb*(vec3(.77,.66,.88)+diffuse)+vec3(.38,.16,.52)*rim+.28*spec,1.);
@@ -132,7 +139,7 @@ void main(){
         rgb+=vec3(.77,.39,.09)*kick*kick*max(0.,n.x+.32);
     } else {
         rgb+=vec3(.13,.16,.21)*rim+.06*spec;
-        rgb+=vec3(.36,.039,.018)*flinch;
+        if(kind!=12)rgb+=vec3(.36,.039,.018)*flinch;
         rgb=mix(rgb,vec3(.22,.27,.36),min(length(eye-pos)*.00047,.55));
     }
     color=vec4(rgb,1.);
@@ -170,7 +177,7 @@ struct Buffer {
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
     Buffer bodies[2],heads[2],gun,hands,burst,gate;
-    Buffer tentacles[2],key;
+    Buffer tentacles[2],key,gargoyle;
     map<string,Buffer> power;
     int metal=-1,chalk=-1;
     map<string,GLuint> ui;
@@ -210,7 +217,7 @@ struct Actors::Impl {
         unsigned first=0;
         for(size_t i=0;i<b.m->counts.size();++i) {
             int image=b.m->images[i];
-            glUniform1i(loc("kind"),kind==10 && (i==0 || i==6 || i==7)?11:kind);
+            glUniform1i(loc("kind"),kind==10 && (i==0 || i==6 || i==7)?11:kind==12 && i==1?13:kind);
             glUniform1i(loc("eyes"),image<0);
             if(image>=0) glBindTexture(GL_TEXTURE_2D,maps.at(image));
             glDrawElements(GL_TRIANGLES,b.m->counts[i],GL_UNSIGNED_INT,(void*)(size_t(first)*4));
@@ -267,6 +274,7 @@ void main(){
     }
     impl->prepare(impl->hands,world.hands,catalog,110);
     impl->prepare(impl->gate,world.gate,catalog,0);
+    impl->prepare(impl->gargoyle,world.gargoyle,catalog,0);
     for(auto& [name,model]:world.powerModels)impl->prepare(impl->power[name],model,catalog,0);
     impl->prepare(impl->key,world.summoningKey,catalog,41);
     for(int i=0;i<2;i++)impl->prepare(impl->tentacles[i],world.tentacles[i],catalog,world.beastRig[i].rig.size());
@@ -292,6 +300,7 @@ void Actors::panels(const Solo& s,int w,int h) {
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     };
     draw("panel_rnd",0,height-200,224,200,{.03,.015,.01},.9);
+    if(s.hookTarget()>=0)draw("grapple",width*.5f-32,height*.5f-32,64,64,{1,1,1},1);
     if(!s.beast) {
         draw("panel_ammo",width-328,height-192,328,192,{.03,.015,.01},.9);
         draw("ammo_elmclipamo",width-151,height-97,72,72,{1,.72,.44},1);
@@ -353,6 +362,15 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             glUniform3fv(r.loc("origin"),1,g.pos.data());
             r.value("yaw",g.yaw);r.draw(r.gate,5);
         }
+        for(size_t i=0;i<s.map.hooks.size();++i) {
+            auto& hook=s.map.hooks[i];
+            float dx=hook.pos[0]-c.eye[0],dy=hook.pos[1]-c.eye[1];
+            if(dx*dx+dy*dy>2400*2400)continue;
+            glUniform3fv(r.loc("origin"),1,hook.pos.data());
+            r.value("flinch",s.beast && s.elapsed>=s.scripts.hookReady.at(i)?1:0);
+            r.value("yaw",hook.yaw);r.draw(r.gargoyle,12);
+        }
+        r.value("flinch",0);
         if(s.scripts.keyVisible) {
             glUniform3fv(r.loc("origin"),1,s.map.keyPos.data());
             r.value("yaw",0);
@@ -375,7 +393,7 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             r.draw(r.bodies[e.id%2],0);
             r.draw(r.heads[(e.id/2)%2],1);
         }
-    },lights,s.crateBroken);
+    },lights,s.crateBroken,!s.district && s.elapsed<.15f);
     glClear(GL_DEPTH_BUFFER_BIT);
     if(s.recovery>0) {
         glBindVertexArray(0);glDisable(GL_DEPTH_TEST);glUseProgram(0);
@@ -394,12 +412,27 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         for(int i=0;i<2;i++) {
             auto& idle=assets.beastIdle[i];
             auto& run=assets.beastRun[i];
-            const Pose& pose=s.knife>0?assets.beastStrike[i].sample(1-s.knife/.8f):
+            float travel=s.pullTime-Solo::castTime;
+            const Pose& pose=!i && s.pulling>=0?
+                (travel<0?assets.grappleOut.sample(s.pullTime/Solo::castTime):
+                 travel<s.travelTime?assets.grapplePull.sample(travel/s.travelTime):
+                 assets.grappleIn.sample((travel-s.travelTime)/Solo::retractTime)):
+                s.knife>0?assets.beastStrike[i].sample(1-s.knife/.8f):
                 i && s.shock>0?assets.beastShock.sample(1-s.shock/.8f):
                 s.transformed<1.44f?assets.beastRaise[i].sample(s.transformed/1.44f):
                 s.pace>.95f?run.sample(fmod(s.transformed*.5f,1.f)):
                 idle.sample(fmod(s.transformed*idle.fps/(idle.frames.size()-1),1.f));
-            r.palette(pose,s.map.beastRig[i].rig.size());
+            if(!i && s.pulling>=0) {
+                auto target=s.map.hooks.at(s.pulling).pos;
+                for(int k=0;k<3;k++)target[k]-=c.eye[k];
+                // Account for the viewmodel's FOV and vertical adjustment.
+                float ahead=cx*target[0]+sx*target[1];
+                Vec local{cy*ahead+sy*target[2],(cx*target[1]-sx*target[0])*(1.67f/1.72f),
+                          (cy*target[2]-sy*ahead)*(1.67f/1.72f)+.6f};
+                float reach=travel<0?s.pullTime/Solo::castTime:1-(travel-s.travelTime)/Solo::retractTime;
+                r.palette(assets.anchorClaw(s.map.beastRig[0],pose,local,reach),107);
+            } else r.palette(pose,s.map.beastRig[i].rig.size());
+            r.value("armSide",i?1.f:-1.f);
             r.draw(r.tentacles[i],9);
         }
     } else {
