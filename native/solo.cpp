@@ -267,7 +267,8 @@ void Solo::reset() {
     cooldown=healDelay=invincible=accumulator=0;
     pending={};lethal=headshot=false;
     recovery=0;revivesUsed=0;quickRevive=false;
-    beast=crateBroken=hasKey=hasPen=penPlaced=false;
+    beast=crateBroken=hasKey=hasPen=penPlaced=hasWorm=false;
+    defenseBag.clear();
     pulling=-1;aimHeld=false;pullTime=travelTime=0;
     usedBasins.clear();transformed=shock=0;manaTicks=0;
     drops.clear();bag.clear();
@@ -333,8 +334,18 @@ bool Solo::nearPen() const {
     float y=camera.yaw,p=camera.pitch;
     return dot(v,{cos(y)*cos(p),sin(y)*cos(p),sin(p)})>.70f && player.trace(camera.eye,v,d)>d-8;
 }
+bool Solo::inRitualRoom() const {
+    auto p=delta(player.feet(),map.defenseCenter);
+    for(int i=0;i<3;i++)if(abs(p[i])>map.defenseHalf[i])return false;
+    return true;
+}
+int Solo::tableAction() const {
+    if(!atMagicianTable())return 0;
+    return hasPen?6:scripts.ritual.relic?8:hasKey?7:9;
+}
 bool Solo::atMagicianTable() const {
-    if(beast || recovery || !hasPen)return false;
+    if(beast || recovery || (!hasPen && !scripts.ritual.relic &&
+       (!penPlaced || scripts.crane.ritualState!=1 || scripts.ritual.outcomePC)))return false;
     auto v=delta(map.ritualTrigger,camera.eye);
     float d=sqrt(dot(v,v));
     if(d<1 || d>96 || abs(v[2])>64)return false;
@@ -471,9 +482,20 @@ bool Solo::beastInput(Input& in) {
             scripts.takePen(elapsed);hasPen=true;activate(scripts.crane.found);
             sounds.push_back(Cue::memento);in.interact=false;
         } else if(atMagicianTable()) {
-            scripts.placePen();hasPen=false;penPlaced=true;
-            activate(scripts.crane.ready);
-            sounds.push_back(Cue::place);in.interact=false;
+            if(hasPen) {
+                scripts.placePen();hasPen=false;penPlaced=true;
+                activate(scripts.crane.ready);
+                sounds.push_back(Cue::place);
+            } else if(scripts.ritual.relic) {
+                scripts.ritual.relic=false;scripts.ritual.glow=0;
+                hasWorm=true;sounds.push_back(Cue::worm);
+            } else if(hasKey) {
+                scripts.startRitual(elapsed,assets.ritualEnd.duration());
+                defenseBag.clear();hasKey=false;
+                activate("ritual_in_progress");
+                sounds.push_back(Cue::ritualStart);sounds.push_back(Cue::barrierUp);
+            }
+            in.interact=false;
         } else if(int i=basin();i>=0) {
             humanFeet=player.feet();humanView=camera;humanView.zoom=1;
             usedBasins.insert(i);
@@ -555,7 +577,7 @@ void Solo::fight(bool slash) {
     if(lethal) {
         kills++;
         score(slash?130:head?100:60);
-        if(!victim->keeper && earned>nextDrop)dropAt(victim->feet);
+        if(!victim->keeper && scripts.ritual.powerups && earned>nextDrop)dropAt(victim->feet);
         sounds.push_back(victim->keeper?Cue::keeperDeath:Cue::kill);
     } else {score(10);sounds.push_back(Cue::hit);}
 }
@@ -628,22 +650,55 @@ void Solo::updateAmbush(float previous) {
     if(crosses(a.open))sounds.push_back(Cue::portalStart);
     if(crosses(a.close))sounds.push_back(Cue::portalEnd);
     for(auto [time,index]:a.spawns)if(crosses(time)) {
-        auto portal=map.keeperSpawns.at(index);
-        auto floor=portal.pos;floor[2]-=48;
-        // Portal centers are chest high. The market stall overlaps the
-        // second point, so search outward in its facing direction first.
-        bool found=false;
-        for(int r=0;r<=64 && !found;r+=4)for(int j=0;j<(r?16:1);j++) {
-            auto p=floor;
-            float yaw=portal.yaw+j*.39269908f;
-            p[0]+=r*cos(yaw);p[1]+=r*sin(yaw);
+        spawnKeeper(map.keeperSpawns.at(index),index,false);
+    }
+}
+void Solo::spawnKeeper(World::Placement portal,int index,bool defender) {
+    auto floor=portal.pos;
+    // Junction portals are chest high. The defense points range from
+    // floor height to above the stage, so trace those down to a landing.
+    if(!defender)floor[2]-=48;
+    for(int r=0;r<=64;r+=4)for(int j=0;j<(r?16:1);j++) {
+        auto p=floor;
+        float yaw=portal.yaw+j*.39269908f;
+        p[0]+=r*cos(yaw);p[1]+=r*sin(yaw);
+        for(int z=0;z<=(defender?128:0);z+=16) {
+            p[2]=floor[2]-z;
             if(!player.stand(p))continue;
-            Enemy guard{p,int(index),100+min(round-1,50)*40};
-            guard.yaw=portal.yaw;guard.keeper=true;
+            Enemy guard{p,index,100+min(round-1,50)*40};
+            guard.yaw=portal.yaw;guard.keeper=true;guard.defender=defender;
             enemies.push_back(guard);
-            found=true;break;
+            return;
         }
-        if(!found)throw runtime_error("Keeper portal has no walkable exit");
+    }
+    throw runtime_error("Keeper portal has no walkable exit");
+}
+void Solo::updateRitual() {
+    auto& r=scripts.ritual;
+    if(!r.active && !r.outcomePC)return;
+    bool defending=r.active;
+    int living=count_if(enemies.begin(),enemies.end(),[](auto& e){return e.defender && e.health>0;});
+    if(defenseBag.empty()) {
+        defenseBag={0,1,2,3};
+        shuffle(defenseBag.begin(),defenseBag.end(),rng);
+    }
+    scripts.advanceRitual(elapsed,inRitualRoom() && !recovery,round,living,defenseBag.back());
+    if(r.spawn) {
+        spawnKeeper(map.defenseSpawns.at(r.point),r.point,true);
+        defenseBag.pop_back();
+    }
+    if(defending && !r.active) {
+        erase_if(enemies,[](auto& e){return e.defender;});
+        flags.erase("ritual_in_progress");
+        sounds.push_back(Cue::barrierDown);
+        if(r.complete) {
+            activate("ritual_magician_complete");penPlaced=false;
+            sounds.push_back(Cue::ritualEnd);
+        }
+    }
+    if(!r.active && !r.outcomePC) {
+        hasKey=true;
+        if(r.complete)sounds.push_back(Cue::ritualDeath);
     }
 }
 void Solo::pursue(Enemy& e) {
@@ -729,6 +784,7 @@ void Solo::tick(Input input) {
     float beforeTick=elapsed;
     elapsed+=dt;
     updateAmbush(beforeTick);
+    updateRitual();
     if(scripts.crane.state) {
         float start=scripts.crane.started;
         for(auto clip:{&assets.crane,&assets.cargo})for(auto [t,cue]:clip->events) {
@@ -872,7 +928,7 @@ void Solo::tick(Input input) {
         Enemy e{spawnPoint,serial++,100+min(round-1,50)*40};
         e.yaw=atan2(v[1],v[0]);
         enemies.push_back(e);
-        --remaining;spawnDelay=max(.7f,2.45f-round*.13f);
+        --remaining;spawnDelay=scripts.spawnInterval(round);
         sounds.push_back(Cue::growl);
     }
 }

@@ -66,7 +66,7 @@ void main(){
         float z=kind==9?v.x*1.02-10.1:v.x*1.005-.501;
         gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,z,v.x);
     } else {
-        if(kind==5 || kind==8 || kind==12 || kind==13 || kind==20)surfaceNormal=meshNormal.xyz*2.-1.;
+        if(kind==5 || kind==8 || kind==12 || kind==13 || kind>=20)surfaceNormal=meshNormal.xyz*2.-1.;
         else if(kind==0 || kind==10 || kind==11 || kind>=14)skin(v);
         else {
             v=pose(position,39);
@@ -117,6 +117,15 @@ void main(){
         // The drop models carry a single-channel occlusion texture.
         vec3 gold=vec3(1.,.69,.16)*(.54+.64*diffuse)*albedo.r;
         color=vec4(gold+vec3(1.,.91,.54)*spec+vec3(.08,1.,.35)*(.16+.88*rim),1.);
+        return;
+    }
+    if(kind==21) {
+        color=vec4(albedo.rgb*mix(.42,2.8,flinch),albedo.a);
+        return;
+    }
+    if(kind==22) {
+        vec3 glow=texture(metalMap,uv).rgb;
+        color=vec4(albedo.rgb*(.68+.65*diffuse)+spec*.22+glow*vec3(1.,.49,.18)*(1.+flinch),1.);
         return;
     }
     if(kind==20) {
@@ -206,7 +215,7 @@ struct Buffer {
 }
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
-    Buffer bodies[2],heads[2],gun,hands,burst,gate,keeper;
+    Buffer bodies[2],heads[2],gun,hands,burst,gate,keeper,ritualKey,relic,circle;
     Buffer tentacles[2],key,gargoyle,powerBox,stairs,grill,crane,cargo,pen;
     GLuint wideBuffer=0;
     void widePalette(const Pose& pose) {
@@ -344,6 +353,9 @@ void main(){
     impl->prepare(impl->gate,world.gate,catalog,0);
     impl->prepare(impl->stairs,world.staircase,catalog,73);
     impl->prepare(impl->pen,world.pen,catalog,0);
+    impl->prepare(impl->ritualKey,world.ritualKey,catalog,45);
+    impl->prepare(impl->relic,world.relic,catalog,0,world.wormGlow);
+    impl->prepare(impl->circle,world.circle,catalog,0);
     impl->prepare(impl->crane,world.crane,catalog,31);
     impl->prepare(impl->cargo,world.cargo,catalog,273);
     glGenBuffers(1,&impl->wideBuffer);
@@ -425,6 +437,8 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         lights.push_back(p);
         pickups.push_back(&r.power.at(s.scripts.pickups.at(drop.type).model));
     }
+    auto& rite=s.scripts.ritual;
+    bool lit=rite.active || (rite.complete && rite.outcomePC);
     scene.draw(c,w,h,textures,[&](float zx,float zy){
         glUseProgram(r.shader);
         glBindBufferBase(GL_UNIFORM_BUFFER,0,r.wideBuffer);
@@ -458,6 +472,37 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             glUniform1i(r.loc("wideRig"),1);
             r.draw(r.cargo,18,s.map.cargoMaterials.data(),&assets.cargoVisibility,phase);
             glUniform1i(r.loc("wideRig"),0);
+        }
+        auto& circle=s.map.ritualCircle;
+        if(hypot(circle.pos[0]-c.eye[0],circle.pos[1]-c.eye[1])<1600) {
+            glUniform3fv(r.loc("origin"),1,circle.pos.data());
+            r.value("yaw",circle.yaw);r.value("flinch",lit?1:0);
+            glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,lit?GL_ONE:GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);r.draw(r.circle,21);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
+            r.value("flinch",0);
+        }
+        if(lit) {
+            float age=s.elapsed-rite.started;
+            auto& start=assets.ritualStart;
+            auto& loop=assets.ritualLoop;
+            auto& end=assets.ritualEnd;
+            auto& pose=!rite.active?end.sample(1-(rite.outcomeAt-s.elapsed)/end.duration()):
+                       age<start.duration()?start.sample(age/start.duration()):
+                       loop.sample(fmod((age-start.duration())/loop.duration(),1.f));
+            auto& p=s.map.ritualAnchor;
+            glUniform3fv(r.loc("origin"),1,p.pos.data());
+            r.value("yaw",p.yaw);r.value("flinch",1);
+            r.palette(pose,45);r.draw(r.ritualKey,10);
+            r.value("flinch",0);
+        }
+        if(rite.relic) {
+            auto& p=s.map.penTable;
+            glUniform3fv(r.loc("origin"),1,p.pos.data());
+            r.value("yaw",p.yaw);r.value("flinch",rite.glow?.72f+.28f*sin(s.elapsed*4):0);
+            glUniform1i(r.loc("metalMap"),3);
+            glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,r.maps.at(s.map.wormGlow));
+            glActiveTexture(GL_TEXTURE0);
+            r.draw(r.relic,22);r.value("flinch",0);
         }
         if(state.visible || s.penPlaced) {
             auto& p=s.penPlaced?s.map.penTable:s.map.penDrop;
@@ -536,7 +581,7 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             r.draw(r.bodies[e.id%2],0);
             r.draw(r.heads[(e.id/2)%2],1);
         }
-    },lights,s.crateBroken,!s.district && s.elapsed<.15f,s.revivePowered());
+    },lights,s.crateBroken,!s.district && s.elapsed<.15f,s.revivePowered(),lit?&s.map.ritualAnchor.pos:nullptr);
     glClear(GL_DEPTH_BUFFER_BIT);
     if(s.recovery>0) {
         glBindVertexArray(0);glDisable(GL_DEPTH_TEST);glUseProgram(0);

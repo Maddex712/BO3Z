@@ -2,9 +2,9 @@
 
 Play solo Zombies with a native C++ runtime for Android ARM64 and Linux. BO3Z uses the map, models, animations and sounds from your own Steam installation of *Call of Duty: Black Ops III*. It runs offline and targets the AYN Thor.
 
-**This is a playable prototype.** Survive waves, earn points, buy the RK5, open gates and collect power-ups. Become the Beast to reach the Summoning Key, grapple onto the Junction balcony, power Quick Revive and open five mechanical staircases. You can also drop the Fountain Pen from the Junction crane and carry it to the magician’s table.
+**This is a playable prototype.** Survive waves, earn points, buy the RK5, open gates and collect power-ups. Become the Beast to reach the Summoning Key, grapple onto the Junction balcony, power Quick Revive and open five mechanical staircases. Defend the magician’s ritual against red Keepers to collect the first Gateworm.
 
-The quest stops before the first ritual. The Mystery Box, most perks and other special enemies are missing. Some electrical boxes respond to shocks without powering a device. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
+The quest currently ends with the magician’s Gateworm. The other rituals, Pack-a-Punch, the Mystery Box, most perks and some enemies are missing. The ritual cutscene and effects are incomplete. Some electrical boxes respond to shocks without powering a device. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
 
 [Download source](https://github.com/Maddex712/BO3Z/archive/refs/heads/main.zip) · [Build guide](TESTING.md) · [Controls](#controls) · [First match](#first-match)
 
@@ -49,6 +49,8 @@ Click or press **Enter** to start. The desktop viewer also accepts a prepared `B
 **Fountain Pen** — As the Beast, cross into Junction and follow the right side of the street. Shock the yellow box at the crane base. The crane keeps moving if you leave, so you can turn back and grapple to the balcony on the same charge.
 
 **Keeper ambush** — As a human, look down at the open pen case in the broken crate beside the railing. Reload first. Press **X** or **E** to take the pen and watch both sides of the street for two red Keepers. Climb the stairs from Starting Alley, face the candlelit table in the magician’s room and interact again to place the pen.
+
+**Magician’s ritual** — Bring the Summoning Key and place the Fountain Pen on the table. Press **X** or **E** again to begin. Stay in the room for 20 seconds and keep moving to avoid the Keepers. If you leave, return before the countdown expires or restart at the table. Wait for the key to return, then face the table and press **X** or **E** to collect the Gateworm.
 
 **Practice** — Before starting, choose Junction, Canals, Waterfront, Footlight or Subway to play with gates open. Choose Starting Alley for normal gate prices.
 

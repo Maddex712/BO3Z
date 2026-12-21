@@ -170,13 +170,35 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     cout<<"Keeper guards "<<guards()<<", HP "<<game.health<<", kills "<<game.kills<<endl;
     check(game.health && !guards() && game.kills>=2 && game.hasPen,"Keeper fight failed");
     cout<<"PASS Junction crane, pause, release, impact, human Fountain Pen pickup"<<endl;
-    game.selectDistrict(1);match.start();
+    // Run the full ritual from a fresh solo spawn, including the gate
+    // purchase. Clear round one so the last walker cannot block the truck.
+    game.selectDistrict(0);match.start();
     check(!game.hasPen && !crane.state && !crane.visible && !game.flags.contains("memento_magician_found"),
           "Crane survived restart");
-    walkTo(2303,-5331);walkTo(1118,-5331);
+    for(int i=0;i<2000 && game.health && game.kills<6;i++) {
+        float closest=1e4f;
+        for(auto& e:game.enemies)if(e.health>0) {
+            auto h=game.head(e),eye=game.camera.eye;
+            float distance=hypot(h[0]-eye[0],h[1]-eye[1]);
+            if(distance<closest){closest=distance;facePoint(h);}
+        }
+        match.update(1.f/60,{.fire=closest<170 && game.kills>0,.melee=closest<55 && !game.kills});
+    }
+    check(game.kills==6 && game.health && game.points>=750,"Failed to earn Junction access");
+    game.camera.pitch=game.camera.yaw=0;
+    for(int i=0;i<440 && game.health && !game.atGate();i++)
+        match.update(1.f/60,{.forward=1,.sprint=true,.reload=i==0});
+    int wallet=game.points;
+    check(game.atGate() && game.atGate()->cost==750,"Missing first ritual gate");
+    match.update(1.f/60,{.interact=true});
+    check(game.points==wallet-750 && game.activeZones.contains("zone_junction_start"),"Unpaid ritual route");
+    walkTo(1118,-5331);
     approachQuest(nearest,false);
     human=game.player.feet();
     match.update(1.f/60,{.interact=true});
+    approachQuest(game.map.crateTrigger,true);
+    match.update(1.f/60,{.melee=true});
+    check(game.crateBroken,"Failed to expose key on crane route");
     walkTo(1118,-5331);walkTo(2264,-5332);
     // Power both mechanisms on one charge. The crane must finish even
     // when we leave Junction during its wait.
@@ -242,6 +264,10 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     cout<<"PASS balcony through magician room, Beast shock and human stair climb"<<endl;
     check(crane.visible,"Crane did not finish outside Junction");
     walkTo(762,-5276);walkTo(890,-5276);walkTo(1118,-5331);
+    approachQuest(game.map.keyPos,true);
+    match.update(1.f/60,{.interact=true});
+    check(game.hasKey,"Missing key on crane route");
+    walkTo(1118,-5331);
     walkTo(2264,-5332);walkTo(2530,-5260);facePoint(game.map.penDrop.pos);
     match.update(1.f/60,{.interact=true});
     check(game.hasPen,"No pen after stair unlock");
@@ -252,12 +278,53 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     check(game.atMagicianTable(),"Magician's pedestal unreachable");
     draw("table");
     match.update(1.f/60,{.interact=true});
-    check(game.penPlaced && !game.hasPen && !game.atMagicianTable() &&
+    check(game.penPlaced && !game.hasPen && game.tableAction()==7 &&
           game.flags.contains("ritual_magician_ready") && !game.flags.contains("ritual_magician_complete"),
           "Magician placement failed");
     draw("table-pen");
     cout<<"PASS carry Fountain Pen upstairs, place it and signal ritual readiness"<<endl;
+    match.update(1.f/60,{.interact=true});
+    auto& ritual=game.scripts.ritual;
+    check(ritual.active && !game.hasKey && !game.atMagicianTable() && game.inRitualRoom(),"Ritual did not start");
+    for(int i=0;i<1700 && game.health;i++) {
+        if(i==55 || i==315 || i==1270 || i==1650) {
+            auto p=game.map.ritualTrigger;p[2]+=i==1650?0:6;
+            facePoint(p);draw(i==55?"ritual-start":i==315?"ritual-loop":i==1270?"ritual-end":"gateworm");
+        }
+        if(i==90) {
+            float progress=ritual.progress;auto n=game.enemies.size();
+            match.pause();
+            for(int j=0;j<120;j++)match.update(1.f/60,{});
+            check(progress>0 && progress==ritual.progress && n==game.enemies.size(),"Ritual advanced while paused");
+            match.start();
+        }
+        float closest=1e4f;
+        for(auto& e:game.enemies)if(e.health>0) {
+            auto h=game.head(e),eye=game.camera.eye;
+            float d=hypot(hypot(h[0]-eye[0],h[1]-eye[1]),h[2]-eye[2]);
+            if(d>=closest || d>380 || d<1)continue;
+            auto dir=h;
+            for(int j=0;j<3;j++)dir[j]=(h[j]-eye[j])/d;
+            if(game.player.trace(eye,dir,d)<d-6)continue;
+            closest=d;facePoint(h);
+        }
+        // Keep ammunition for the next portal. Use the knife at close
+        // range during a reload, and avoid firing into the stage walls.
+        bool knife=closest<63 && (game.reload>0 || !game.mag);
+        match.update(1.f/60,{.fire=!knife && closest<380,.reload=closest>380 && game.mag<4,.melee=knife});
+    }
+    facePoint(game.map.ritualTrigger);
+    cout<<"Ritual "<<ritual.event<<" progress "<<ritual.progress<<" HP "<<game.health
+        <<" ammo "<<game.mag<<"/"<<game.reserve<<" kills "<<game.kills<<endl;
+    check(game.health && ritual.complete && ritual.relic && game.hasKey && game.tableAction()==8 &&
+          game.flags.contains("ritual_magician_complete") && !game.flags.contains("ritual_in_progress"),
+          "Missing ritual reward");
+    match.update(1.f/60,{.interact=true});
+    check(game.hasWorm && !ritual.relic && !game.atMagicianTable(),"Gateworm collection failed");
+    draw("gateworm-taken");
+    cout<<"PASS defend magician ritual, pause, return key and collect Gateworm, HP "<<game.health<<endl;
     game.selectDistrict(0);match.start();
+    check(!game.hasWorm && !game.hasKey && !game.scripts.ritual.complete,"Ritual survived reset");
     game.camera.yaw=3.14159265f;
     draw("stairs-closed");
     check(!game.flags.contains("connect_start_to_magician"),"Stair flag survived restart");

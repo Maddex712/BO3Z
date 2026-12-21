@@ -162,6 +162,7 @@ ScriptStats resolve(const Registry& common,const Registry& local,const string& r
 // PC v1c opcode aliases used by the supported map exports. Decode locally,
 // never jump to bytecode addresses or install executable code.
 enum class Op {
+    Divide,Multiply,LessThan,SuperEqual,Inc,ClassFunctionCall,GetTime,
     Switch,EvalFieldVariableRef,ShiftLeft,BitOr,BitNot,BitAnd,Dec,SuperNotEqual,SizeOf,ScriptThreadCall,
     Wait,DevblockBegin,IW_SingleEndon,IW_SingleWaitTill,IW_SetWaittillVariableFieldCached,
     ClearParams,JumpOnFalseExpr,JumpOnTrueExpr,Equal,
@@ -491,6 +492,66 @@ Op decode(uint16_t op) {
     case 0xaba:return Op::SizeOf;
     case 0xf97:return Op::EvalArrayRef;
     case 0x7fd:return Op::ScriptThreadCall;
+    // Magician quest callbacks and defend-area threads
+    case 0x336:case 0x80c:case 0x958:case 0x1b6b:return Op::SafeCreateLocalVariables;
+    case 0x5e6:case 0xbd0:case 0x1dab:return Op::DevblockBegin;
+    case 0x6c4:case 0xd82:return Op::GetZero;
+    case 0x109:case 0x2f4:case 0x321:case 0x68e:case 0x1158:case 0x135e:case 0x1410:return Op::IW_EvalSelfFieldVarRef;
+    case 0x950:case 0x1273:case 0x1962:return Op::SetVariableField;
+    case 0xcc:case 0x81f:case 0x8a9:case 0xa08:case 0xda0:case 0xdac:case 0x14b4:case 0x1611:case 0x18f6:case 0x1911:case 0x1a9c:case 0x1b39:case 0x1c6b:case 0x1cdf:return Op::IW_EvalSelfFieldVar;
+    case 0xa25:case 0xc75:return Op::EmptyArray;
+    case 0x6cc:case 0xa7e:case 0x1a12:case 0x1bb2:case 0x1c19:case 0x1db9:return Op::IW_EvalLevelFieldVariable;
+    case 0x57d:case 0x14bc:case 0x1941:case 0x1e07:return Op::SizeOf;
+    case 0x194:case 0x446:case 0x4c3:case 0x896:case 0x1279:case 0x12cf:case 0x1828:case 0x1915:case 0x1b64:case 0x1d4e:return Op::EvalLocalVariableRefCached;
+    case 0x287:case 0x596:case 0x664:case 0x767:case 0x8a6:case 0x98c:case 0x10af:case 0x13e4:case 0x14a1:case 0x1f4d:return Op::EvalLocalVariableCached;
+    case 0x10df:return Op::Divide;
+    case 0x783:case 0x1c2b:return Op::GetFloat;
+    case 0x2f5:return Op::Multiply;
+    case 0x41d:case 0x5f8:case 0x1640:case 0x17a6:return Op::LessThan;
+    case 0xc0:case 0x1a5:case 0x3de:case 0x5e4:case 0x680:case 0x7c1:case 0xd66:case 0x1b00:case 0x1b3e:case 0x1c95:return Op::JumpOnFalseExpr;
+    case 0x3f4:case 0x11ea:return Op::GreaterThan;
+    case 0x17a:case 0x1df:case 0x20d:case 0x54e:case 0x785:case 0xcb7:case 0xce6:case 0x1078:case 0x10cf:case 0x112d:case 0x1539:case 0x1874:case 0x1cb6:case 0x1dc3:return Op::JumpOnFalse;
+    case 0x1289:return Op::FirstArrayKey;
+    case 0x4b4:case 0x4c6:case 0xe2e:case 0x1a7a:return Op::IsDefined;
+    case 0x4b1:case 0xa41:case 0xccf:case 0x1e5a:return Op::EvalArray;
+    case 0x106:case 0x1feb:return Op::NextArrayKey;
+    case 0x32d:case 0x1072:case 0x1156:case 0x1de4:return Op::JumpOnTrue;
+    case 0x25f:case 0x541:case 0x5ac:case 0xc51:case 0x131b:case 0x1436:case 0x18b3:case 0x1f22:return Op::Jump;
+    case 0x3f:case 0x5b8:case 0x668:case 0x756:case 0x7c0:case 0x8cd:case 0x9d4:case 0xacd:case 0x10e3:case 0x14a6:case 0x1f5f:return Op::CastFieldObject;
+    case 0xea2:case 0x100f:case 0x1684:case 0x19b8:case 0x19e6:case 0x1b45:case 0x1c2a:return Op::EvalFieldVariable;
+    case 0xbc5:case 0xde5:case 0x1413:case 0x141b:case 0x18be:case 0x1bd8:case 0x1f81:case 0x1ff0:return Op::ScriptMethodThreadCall;
+    case 0x40c:case 0x77f:case 0xade:case 0xaff:case 0x10ac:case 0x14fa:return Op::EvalFieldVariableRef;
+    case 0x29d:case 0x5ec:return Op::GetSelf;
+    case 0x1b:case 0xd8:case 0x226:case 0x2df:case 0x476:case 0xa07:case 0x197f:case 0x1a33:case 0x1aee:case 0x1baf:case 0x1e0a:case 0x1fcc:return Op::ScriptMethodCall;
+    case 0x3ac:case 0x3b5:case 0x4fc:case 0x9a3:case 0xa82:case 0xf7f:case 0x118d:case 0x1409:case 0x1608:case 0x18d3:case 0x19b3:case 0x1a60:case 0x1bc0:case 0x1e3c:case 0x1f26:case 0x1f3d:return Op::Plus;
+    case 0x923:return Op::Minus;
+    case 0x8c8:case 0xebc:case 0x176a:return Op::Wait;
+    case 0x281:case 0x8b8:case 0x94d:case 0x9c7:case 0xa60:case 0xb36:case 0x1206:case 0x146f:case 0x148e:case 0x16e1:case 0x178f:case 0x1825:case 0x18e9:case 0x1ccc:case 0x1e61:case 0x1eba:case 0x1f59:return Op::Equal;
+    case 0x304:case 0x324:case 0x42c:case 0xac1:case 0xb86:case 0xce1:case 0xfb8:case 0x1132:case 0x13de:case 0x16dd:case 0x1815:case 0x1917:case 0x1b6a:case 0x1ccb:case 0x1e3f:return Op::Return;
+    case 0x1ae:case 0x327:case 0x5cc:case 0x725:case 0xc70:case 0x1037:case 0x122c:case 0x193b:case 0x1b07:case 0x1cc6:return Op::IW_GetLevel;
+    case 0x136b:case 0x16a7:case 0x1f70:return Op::IW_Notify;
+    case 0x7e5:case 0x1ce0:return Op::SuperEqual;
+    case 0x2aa:case 0x781:case 0xab9:case 0x11e5:case 0x1ace:return Op::IW_EvalLevelFieldVariableRef;
+    case 0x124:case 0x30e:case 0x1a51:return Op::Switch;
+
+    // Shared Zombies round spawn interval
+    case 0x246:return Op::EvalLocalVariableCached;
+    case 0x9c5:return Op::GreaterThan;
+    case 0x1f19:return Op::JumpOnFalse;
+    case 0x5a8:return Op::EvalLocalVariableRefCached;
+    case 0xafc:case 0x1226:case 0x17fe:case 0x1e58:return Op::GetFloat;
+    case 0x1ed2:return Op::IW_EvalLevelFieldVariable;
+    case 0x115b:return Op::Switch;
+    case 0x6f9:case 0xf26:case 0x10a9:case 0x1365:return Op::Jump;
+    case 0xc2:return Op::LessThan;
+    case 0x1aaf:return Op::Multiply;
+    case 0x465:return Op::LessThanOrEqualTo;
+    case 0x9fa:return Op::Inc;
+    case 0x1e29:return Op::Return;
+    case 0x1cf0:return Op::GetTime;
+    case 0xb7e:return Op::ClassFunctionCall;
+    case 0x14c0:return Op::Inc;
+    case 0x1e7c:return Op::NotEqual;
     default:throw runtime_error("Unimplemented GSC opcode "+to_string(op));
     }
 }
@@ -505,6 +566,8 @@ struct Machine {
     unsigned h(size_t p) const {return field<uint16_t>(b,p);}
     const set<string> *signals=nullptr;
     int returnValue=0;
+    float interval=0;
+    static constexpr unsigned roundInterval=0x6a46e950;
     Machine(View bytes,MapProgram& program,map<uint32_t,int>& vars):
         b(bytes),out(program),fields(vars) {
         size_t p=u(36);
@@ -525,12 +588,14 @@ struct Machine {
         }
     }
     static constexpr unsigned crane=0x661aecc,drop=0xc2c28545,keepers=0x984725d6;
+    static constexpr unsigned beginRite=0x79c39bdd,success=0x96a27419,failure=0xa9f5d007;
+    static constexpr unsigned defend=0x76c664d9,wave=0xdab6014d,duration=0xd9a5609b;
     struct Entity {unsigned index;};
     static constexpr unsigned pickupSound=0x9708cb71,ritualReady=0xf8bb3971;
     static constexpr unsigned portal=0x12370901,ritualIndex=0xb4c88128;
     int portalBits=0;
     struct PlacementField {unsigned hash;};
-    enum class Array {Entities,ByName};
+    enum class Array {Entities,ByName,Settings,Areas,Order,Spawner};
     struct Function {unsigned symbol,space;};
     using Group=vector<Entity>;
     using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function,float,PlacementField,Group>;
@@ -556,7 +621,11 @@ struct Machine {
             check(!stack.empty(),"Script stack underflow");
             auto value=std::move(stack.back());stack.pop_back();return value;
         };
-        enum class Ref {None,Local,Level,Self,Element,Placement,Callback,Append};
+        auto& rt=out.ritual;
+        bool outcome=symbol==success || symbol==failure;
+        bool rite=outcome || symbol==beginRite;
+        bool defense=symbol==defend || symbol==wave;
+        enum class Ref {None,Local,Level,Self,Element,Placement,Callback,Append,Inside,ExitDistance,Guard,Relic};
         Ref target=Ref::None;
         string key;
         if(resume) {
@@ -581,12 +650,24 @@ struct Machine {
             locals.resize(10);locals[9]=out.ambush.district;locals[8]=Entity{2};
             stack.emplace_back(0);
         }
+        // Only the district survives the outcome delay. Both defense
+        // loops overwrite all temporaries on their next iteration.
+        if(defense || outcome) {
+            auto& saved=outcome?rt.outcomePC:symbol==defend?rt.defensePC:rt.spawnPC;
+            if(saved) {
+                check(saved>begin && saved<stop && !(saved&1),"Invalid ritual continuation");
+                pc=saved;saved=0;
+                locals.resize(symbol==defend?8:symbol==wave?3:symbol==success?4:1);
+                if(outcome)locals.back()=args.at(0);
+            }
+        }
         const bool player=self=="@solo";
         const bool grapple=symbol==0x44f3945c;
         const bool boxes=symbol==setup || symbol==transformer || symbol==monitor;
         auto box=boxIndex==~0u?nullptr:&out.switches.at(boxIndex);
         size_t entities=boxes?out.switches.size():grapple?out.hookReady.size():districts.size();
         if(symbol==keepers)entities=2;
+        if(symbol==defend || symbol==roundInterval)entities=1;
         // The monitor retains just the trigger at its first damage wait.
         // The transformer also has a circuit number live at its flag wait.
         size_t param=0;
@@ -640,6 +721,13 @@ struct Machine {
                 // This initialization thread only waits between registrations.
                 // Schedule the results on the match clock without blocking load.
                 float delay=number(pop());
+                if(defense || outcome) {
+                    check(stack.empty() && !frame && delay>0 && delay<60,"Invalid ritual delay");
+                    if(outcome){rt.outcomePC=pc;rt.outcomeAt+=delay;}
+                    else if(symbol==defend){rt.defensePC=pc;rt.defenseAt+=delay;}
+                    else {rt.spawnPC=pc;rt.spawnAt+=delay;}
+                    return;
+                }
                 if(symbol==crane) {
                     check(out.crane.state==1 && locals.empty() && stack.empty() && !frame &&
                           delay>0 && delay<60,"Bad crane delay");
@@ -677,6 +765,7 @@ struct Machine {
                 stack.emplace_back(value);break;
             }
             case Op::GetSelf:
+                if(defense){stack.emplace_back(Entity{1});break;}
                 if(box) {stack.emplace_back(Entity{boxIndex});break;}
                 check(player,"Unexpected player reference");
                 // Stop before the two background threads. The simulation
@@ -687,6 +776,10 @@ struct Machine {
             case Op::GetHash32:
                 aligned(4);stack.emplace_back(int(u(pc)));pc+=4;break;
             case Op::IW_Notify:
+                if(rite) {
+                    check(level && frame==1 && stack.size()==1,"Unexpected ritual receiver");
+                    rt.event=get<string>(pop());level=false;--frame;break;
+                }
                 if(symbol==monitor) {
                     check(frame==1 && get<string>(pop())=="@solo" && unsigned(get<int>(pop()))==0xe22dab6d,
                           "Unexpected shock notification");
@@ -697,6 +790,22 @@ struct Machine {
                 out.manaEmpty=true;--frame;break;
             case Op::IW_EvalSelfFieldVar:
                 aligned(4);
+                if(defense) {
+                    switch(u(pc)) {
+                    case 0x3895bf80:stack.emplace_back(5.f);break; // defend-area default grace
+                    case 0x3218a534:stack.emplace_back(rt.grace);break;
+                    case 0x89a7aad3:stack.emplace_back(rt.duration);break;
+                    case 0x35a35f82:stack.emplace_back(rt.step);break;
+                    case 0xb46f18d4:stack.emplace_back(rt.progress);break;
+                    case 0x9e054a5d:stack.emplace_back(Group{});break;
+                    case 0x3dc82e65:stack.emplace_back(Entity{1});break;
+                    case 0x5fd95ddf:stack.emplace_back(out.crane.ritualState);break;
+                    case 0xa64ccb9c:stack.emplace_back(Group(rt.alive));break;
+                    case 0xce363bed:stack.emplace_back(Array::Spawner);break;
+                    default:throw runtime_error("Unknown defend-area field");
+                    }
+                    pc+=4;break;
+                }
                 if(box && u(pc)==0x8202763a) {
                     stack.emplace_back(box->binding.circuit);pc+=4;break;
                 }
@@ -705,6 +814,7 @@ struct Machine {
                 else if(u(pc)==0x39f3c137)stack.emplace_back(out.mana);
                 else throw runtime_error("Unsupported player read");
                 pc+=4;break;
+            case Op::Divide:case Op::Multiply:case Op::LessThan:
             case Op::Minus:case Op::Plus:case Op::GreaterThan:case Op::LessThanOrEqualTo:{
                 auto rhs=pop(),lhs=pop();
                 if(op==Op::Plus && holds_alternative<string>(lhs)) {
@@ -712,7 +822,10 @@ struct Machine {
                                        get<string>(rhs):to_string(get<int>(rhs))));break;
                 }
                 float a=number(lhs),b=number(rhs);
-                if(op==Op::GreaterThan)stack.emplace_back(int(a>b));
+                if(op==Op::Divide){check(b!=0,"Zero script divisor");stack.emplace_back(a/b);}
+                else if(op==Op::Multiply)stack.emplace_back(a*b);
+                else if(op==Op::LessThan)stack.emplace_back(int(a<b));
+                else if(op==Op::GreaterThan)stack.emplace_back(int(a>b));
                 else if(op==Op::LessThanOrEqualTo)stack.emplace_back(int(a<=b));
                 else if(holds_alternative<int>(rhs) && holds_alternative<int>(lhs))
                     stack.emplace_back(int(op==Op::Plus?a+b:a-b));
@@ -736,10 +849,19 @@ struct Machine {
                 stack.emplace_back(int(op==Op::ShiftLeft?left<<right:op==Op::BitAnd?left&right:left|right));break;
             }
             case Op::GetUndefined:stack.emplace_back(monostate{});break;
-            case Op::Equal:case Op::NotEqual:{
-                auto rhs=get<string>(pop());
-                stack.emplace_back(int((get<string>(pop())==rhs)==(op==Op::Equal)));break;
+            case Op::SuperEqual:case Op::Equal:case Op::NotEqual:{
+                auto rhs=pop(),lhs=pop();
+                bool equal=holds_alternative<string>(rhs)?get<string>(lhs)==get<string>(rhs):number(lhs)==number(rhs);
+                stack.emplace_back(int(equal!=(op==Op::NotEqual)));break;
             }
+            case Op::Inc:
+                if(symbol==roundInterval && target==Ref::Local) {
+                    int& i=get<int>(locals.at(ref));
+                    check(i>=1 && i<60,"Bad round counter");++i;target=Ref::None;break;
+                }
+                check(symbol==success && target==Ref::Level && ref==0x3aa0c58,"Unexpected ritual count");
+                ++fields[ref];target=Ref::None;break;
+            case Op::GetTime:stack.emplace_back(int(rt.started*1000));break;
             case Op::GetResolveFunction:{
                 auto f=calls.at(site);
                 aligned(8);
@@ -756,10 +878,15 @@ struct Machine {
                 check(strings.contains(pc) && strings.at(pc)==u(pc),"Missing string relocation");
                 stack.emplace_back(pathAt(b,u(pc)));pc+=4;break;
             case Op::EmptyArray:
-                if(symbol==keepers)stack.emplace_back(Group{});
+                if(symbol==keepers || defense)stack.emplace_back(Group{});
                 else stack.emplace_back(Array::ByName);
                 break;
-            case Op::SizeOf:stack.emplace_back(int(get<Group>(pop()).size()));break;
+            case Op::SizeOf:{
+                auto v=pop();
+                if(holds_alternative<Array>(v) && get<Array>(v)==Array::Entities)stack.emplace_back(int(entities));
+                else stack.emplace_back(int(get<Group>(v).size()));
+                break;
+            }
             case Op::EvalLocalVariableCached:
                 stack.push_back(locals.at(field<uint8_t>(b,pc)));pc+=2;break;
             case Op::EvalLocalVariableRefCached:
@@ -770,6 +897,18 @@ struct Machine {
                 aligned(4);ref=u(pc);pc+=4;break;
             case Op::IW_EvalLevelFieldVariable:
                 aligned(4);
+                if(defense || rite || symbol==roundInterval) {
+                    switch(u(pc)) {
+                    case 0x9b1393e7:case 0x2395e945:stack.emplace_back(Array::Entities);break;
+                    case 0xf21dc6b9:stack.emplace_back(rt.round);break;
+                    case 0xeb9c5258:stack.emplace_back(Array::Settings);break;
+                    case 0x3aa0c58:stack.emplace_back(fields[u(pc)]);break;
+                    case 0x962b3ed4:stack.emplace_back(Array::Order);break;
+                    case 0xc0091dc4:stack.emplace_back(Array::Areas);break;
+                    default:throw runtime_error("Unknown ritual level field");
+                    }
+                    pc+=4;break;
+                }
                 if(symbol==0x680ab134 && u(pc)==0x7cf3398a && !districtArray) {
                     pc+=4;stack.emplace_back(monostate{});break;
                 }
@@ -794,6 +933,10 @@ struct Machine {
             case Op::SetVariableField:{
                 auto value=pop();
                 switch(target) {
+                case Ref::Inside:rt.inside=get<int>(value);break;
+                case Ref::ExitDistance:break; // only consumed by the multiplayer player monitor
+                case Ref::Guard:rt.spawn=get<int>(value)!=0;break;
+                case Ref::Relic:check(get<PlacementField>(value).hash==ref,"Unknown relic placement");rt.relic=true;break;
                 case Ref::Append:get<Group>(locals.at(ref)).push_back(get<Entity>(value));break;
                 case Ref::Callback:
                     check(get<Function>(value).symbol==0x411c908f,"Unknown Keeper death callback");break;
@@ -805,6 +948,18 @@ struct Machine {
                 case Ref::Local:locals.at(ref)=value;break;
                 case Ref::Element:named[key]=get<Entity>(value);break;
                 case Ref::Self:
+                    if(defense) {
+                        switch(ref) {
+                        case 0x3218a534:rt.grace=number(value);break;
+                        case 0x89a7aad3:rt.duration=number(value);break;
+                        case 0x35a35f82:rt.step=number(value);break;
+                        case 0xb46f18d4:rt.progress=number(value);break;
+                        case 0x9e054a5d:check(get<Group>(value).empty(),"Invalid initial group");break;
+                        case 0xa64ccb9c:check(get<Group>(value).size()<=6,"Invalid actor group");break;
+                        default:throw runtime_error("Unknown defend-area write");
+                        }
+                        break;
+                    }
                     check(!self.empty(),"Missing district receiver");
                     if(!player)out.districtFields[self][ref]=get<int>(value);
                     else if(ref==0x5e82a563)out.beastCharges=get<int>(value);
@@ -812,7 +967,8 @@ struct Machine {
                     else throw runtime_error("Unsupported player write");
                     break;
                 case Ref::Level:
-                    if(holds_alternative<Array>(value))districtArray=ref;
+                    if(rite && ref==0x9bc9c61f)check(get<string>(value)=="magician","Unknown ritual");
+                    else if(holds_alternative<Array>(value))districtArray=ref;
                     else fields[ref]=get<int>(value);
                     break;
                 default:throw runtime_error("Missing assignment target");
@@ -829,6 +985,18 @@ struct Machine {
                 break;
             }
             case Op::EvalArray:
+                if(defense || rite) {
+                    switch(get<Array>(pop())) {
+                    case Array::Entities:check(get<int>(pop())==0,"Invalid solo player");stack.emplace_back(Entity{0});break;
+                    case Array::Settings:check(get<string>(pop())=="zombie_spawn_delay","Unknown spawn setting");
+                        stack.emplace_back(rt.spawnDelay);break;
+                    case Array::Spawner:check(get<int>(pop())==0,"Unexpected spawner");stack.emplace_back(Entity{2});break;
+                    case Array::Areas:check(get<string>(pop())=="magician","Unexpected defense");stack.emplace_back(Entity{1});break;
+                    case Array::Order:stack.emplace_back(get<int>(pop()));break;
+                    default:throw runtime_error("Unknown ritual array");
+                    }
+                    break;
+                }
                 if(get<Array>(pop())==Array::Entities) {
                     unsigned i=get<int>(pop());
                     check(i<entities,"Missing map entity");
@@ -843,6 +1011,15 @@ struct Machine {
                 check(!stack.empty() && holds_alternative<Entity>(stack.back()),"Invalid script object");break;
             case Op::EvalFieldVariableRef:
                 aligned(4);ref=u(pc);pc+=4;
+                if(defense || rite) {
+                    auto id=get<Entity>(pop()).index;
+                    if(symbol==defend && id==0 && ref==0x84f1bc44)target=Ref::Inside;
+                    else if(symbol==defend && id==0 && ref==0xfed8a8e6)target=Ref::ExitDistance;
+                    else if(symbol==wave && id==3 && ref==0x81ac9e79)target=Ref::Guard;
+                    else if(symbol==success && id==4 && ref==0x722885f3)target=Ref::Relic;
+                    else throw runtime_error("Invalid ritual assignment");
+                    break;
+                }
                 if(symbol==keepers) {
                     check(ref==0xd3578686 && get<Entity>(pop()).index>=3,"Invalid Keeper callback");
                     target=Ref::Callback;break;
@@ -851,6 +1028,15 @@ struct Machine {
                 target=Ref::Placement;break;
             case Op::EvalFieldVariable:
                 aligned(4);
+                if(defense || rite) {
+                    auto id=get<Entity>(pop()).index;
+                    if(symbol==defend && id==0 && u(pc)==0x84f1bc44) {
+                        if(rt.inside<0)stack.emplace_back(monostate{});else stack.emplace_back(rt.inside);
+                    } else if(symbol==beginRite && id==0 && u(pc)==0xd733de8e)stack.emplace_back(1);
+                    else if(symbol==success && id==5 && u(pc)==0x722885f3)stack.emplace_back(PlacementField{u(pc)});
+                    else throw runtime_error("Unknown ritual entity field");
+                    pc+=4;break;
+                }
                 if(symbol==drop) {
                     check(get<Entity>(pop()).index==0 && (u(pc)==0x722885f3 || u(pc)==0x6ab6f4fd),
                           "Unknown memento drop field");
@@ -864,7 +1050,7 @@ struct Machine {
                 stack.emplace_back(districts[get<Entity>(pop()).index]);break;
             case Op::IsDefined:stack.emplace_back(int(!holds_alternative<monostate>(pop())));break;
             case Op::Switch:{
-                auto match=get<string>(pop());
+                auto match=pop();
                 aligned(4);
                 size_t table=pc+4+u(pc);
                 check(table+4<=stop && !(table&3),"Invalid switch table");
@@ -873,7 +1059,9 @@ struct Machine {
                 pc=table+4+8*count;
                 for(size_t entry=table+4;entry<table+4+8*count;entry+=8) {
                     // String cases use a relocation even when the operand is zero.
-                    if(pathAt(b,strings.at(entry))!=match)continue;
+                    if(holds_alternative<string>(match)) {
+                        if(pathAt(b,strings.at(entry))!=get<string>(match))continue;
+                    } else if((u(entry)&0x7fffffff)!=unsigned(get<int>(match)))continue;
                     auto dest=int64_t(entry+8)+field<int32_t>(b,entry+4);
                     check(dest>=int64_t(begin) && dest<int64_t(stop) && !(dest&1),"Invalid switch destination");
                     pc=size_t(dest);break;
@@ -896,6 +1084,12 @@ struct Machine {
             case Op::SingleEndOn:
                 check(level && !self.empty() && !frame,"Bad endon receiver");
                 endOn=get<string>(pop());level=false;break;
+            case Op::ClassFunctionCall:
+                check(symbol==beginRite && frame==1 && b[pc]==1 && stack.size()==2 &&
+                      get<Entity>(pop()).index==1 && get<int>(pop())==0,"Unexpected defend-area receiver");
+                ++pc;aligned(4);
+                check(u(pc)==0x27323b36,"Unexpected defend-area method");
+                pc+=4;rt.active=true;--frame;stack.emplace_back(0);break;
             case Op::ScriptMethodCall:
             case Op::ScriptMethodThreadCall:
             case Op::ScriptThreadCall:
@@ -911,7 +1105,7 @@ struct Machine {
                     check(receiver=="quest_key_pickup","Unknown quest receiver");
                 }
                 unsigned object=~0u;
-                if((boxes || symbol==drop || symbol==keepers) && !level &&
+                if((defense || rite || boxes || symbol==drop || symbol==keepers) && !level &&
                    (op==Op::ScriptMethodThreadCall || op==Op::ScriptMethodCall))object=get<Entity>(pop()).index;
                 else if(op==Op::ScriptMethodThreadCall && !level) {
                     check(!grapple,"Invalid grapple thread");
@@ -932,7 +1126,62 @@ struct Machine {
                 auto str=[&](int i){return get<string>(stack.at(i));};
                 auto num=[&](int i){return get<int>(stack.at(i));};
                 Value result=0;
-                if(symbol==0x680ab134 && f.space==0xde48615 && f.symbol==0xe83b9d25) {
+                if(defense) {
+                    switch(f.symbol) {
+                    case 0xe58747ab:result=rt.present?Group{{0}}:Group{};break;
+                    case duration:run(duration,depth+1,stack);result=returnValue;break;
+                    case 0xf0b11cbc:result=1;break; // living solo player
+                    case 0x1a94b9be:result=int(rt.present);break;
+                    case 0x31931862:result=clamp(number(stack[0]),number(stack[1]),number(stack[2]));break;
+                    case 0x49b4e0e3:case 0x17690ec3:
+                        rt.active=false;rt.complete=f.symbol==0x49b4e0e3;break;
+                    case 0xb87262e:result=stack.at(0);break; // already filtered by health
+                    case 0x7e9f0faf:result=Entity{unsigned(rt.point)+6};break;
+                    case 0xd974570f:
+                        check(str(1)=="defend_event_zombie" && get<Entity>(stack[0]).index==2 &&
+                              get<Entity>(stack[2]).index==unsigned(rt.point)+6,"Invalid ritual spawner");
+                        result=Entity{3};break;
+                    case 0x6edf48d5:case 0x69554b3e:case 0x19d7a318:case 0x2f6b6a4c:
+                    case 0x2d0c5aa1:case 0x877a7365:
+                        // Player presence, actor lists and lifetimes belong to Solo.
+                        break;
+                    default:throw runtime_error("Unknown defense callback");
+                    }
+                } else if(rite) {
+                    switch(f.symbol) {
+                    case 0x74d6b22f:case 0x9d134160:
+                        if(f.space==0xad23e503) {
+                            bool on=f.symbol==0x74d6b22f;
+                            if(str(0)=="zombie_drop_powerups")rt.powerups=on;
+                            else if(str(0)=="ritual_magician_complete")rt.complete=on;
+                            else check(str(0)=="ritual_in_progress" || str(0)=="can_spawn_margwa","Unexpected ritual flag");
+                        } else if(str(0)=="ritual_state_magician")out.crane.ritualState=num(1);
+                        else if(str(0)=="quest_state_magician")out.crane.questState=num(1);
+                        else if(str(0)=="ritual_current")rt.location=num(1);
+                        else if(str(0)=="ritual_progress")rt.progress=num(1);
+                        else if(str(0)=="item_glow_fx" && object==4)rt.glow=num(1);
+                        else throw runtime_error("Unexpected ritual client field");
+                        break;
+                    case 0x1c84e806:run(f.symbol,depth+1,stack);result=returnValue;break;
+                    case 0xee08dafb:rt.barrier=num(1)!=0;break;
+                    case 0x6cba21ae:rt.location=0;break;
+                    case 0xe1c7a0c8:
+                        check(str(0)=="p7_fxanim_zm_zod_redemption_key_ritual_end_anim","Unknown ritual ending");
+                        result=rt.endDuration;break;
+                    case 0x1f5d26ed:
+                        check(str(0)=="ritual_pap" && str(1)=="relic_magician","Unknown ritual reward");
+                        result=Entity{4};break;
+                    case 0x7922262b:
+                        check(str(0)=="quest_ritual_item_placed_magician","Unknown reward location");
+                        result=Entity{5};break;
+                    case 0x658d89a3:case 0xdc210153:case 0xe9c3870b:case 0x2d12aef1:
+                    case 0xb600b7f6:case 0x67e7a937:case 0x9e3608e3:case 0x6ddd4fa4:
+                    case 0x8c1f7070:case 0x17f92643:
+                        // Presentation, player stats and later district threads.
+                        break;
+                    default:throw runtime_error("Unknown quest callback");
+                    }
+                } else if(symbol==0x680ab134 && f.space==0xde48615 && f.symbol==0xe83b9d25) {
                     // The registration export associates the district on the
                     // stair bundle with the script_int on a transformer.
                     auto it=find_if(out.switches.begin(),out.switches.end(),[&](auto& s){return s.binding.circuit==num(1);});
@@ -1163,7 +1412,9 @@ struct Machine {
             case Op::DecTop:check(!stack.empty(),"Empty script stack");stack.pop_back();break;
             case Op::Return:
                 check(!frame && stack.size()==1 && target==Ref::None,"Invalid script return");
-                returnValue=get<int>(pop());return;
+                if(symbol==roundInterval)interval=number(pop());
+                else returnValue=get<int>(pop());
+                return;
             case Op::End:check(stack.empty() && !frame && target==Ref::None,"Unfinished map call");return;
             }
         }
@@ -1194,6 +1445,14 @@ MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t ho
         auto shared=readModules(sharedFd);
         Machine settings(shared.at("scripts/zm/_zm_powerups.gsc").bytecode,out,out.serverFields);
         settings.run(0xc35e6aab);
+        // The round loop resolves its spawn callback from level. Cache
+        // the solo results while the shared module is still resident.
+        Machine timing(shared.at("scripts/zm/_zm.gsc").bytecode,out,out.serverFields);
+        for(int round=1;round<=60;round++) {
+            timing.run(Machine::roundInterval,0,{round});
+            check(timing.interval>=.1f && timing.interval<=10,"Unexpected zombie spawn interval");
+            out.spawnIntervals.push_back(timing.interval);
+        }
     }
     for(string key:{"full_ammo","double_points","insta_kill","nuke"}) {
         auto& module=modules.at("scripts/zm/_zm_powerup_"+key+".gsc");
@@ -1222,6 +1481,7 @@ MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t ho
     check(out.stairSwitch.size()==6,"Incomplete stair switch registration");
     out.questCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_quest.gsc").bytecode));
     out.craftCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_craftables.gsc").bytecode));
+    out.defenseCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_defend_areas.gsc").bytecode));
     Machine quest(*out.questCode,out,out.serverFields);
     quest.run(0x8ac925ef,0,{},"@key");
     quest.run(Machine::crane);
@@ -1283,6 +1543,45 @@ void MapProgram::placePen() {
     Machine(*craftCode,*this,serverFields).run(Machine::ritualReady,0,{crane.item.substr(8)});
     check(crane.ready=="ritual_magician_ready" && crane.ritualState==1 && crane.questState==2,
           "Incomplete ritual registration");
+}
+
+float MapProgram::spawnInterval(int round) const {
+    return spawnIntervals.at(clamp(round,1,60)-1);
+}
+void MapProgram::startRitual(float time,float endDuration) {
+    check(crane.ritualState==1 && !ritual.complete && !ritual.outcomePC && time>=0 &&
+          endDuration>0 && endDuration<60,"Invalid magician start");
+    ritual={};
+    ritual.started=ritual.spawnAt=ritual.defenseAt=time;
+    ritual.endDuration=endDuration;
+    Machine(*questCode,*this,serverFields).run(Machine::beginRite,0,{string("magician"),Machine::Entity{0}});
+    check(ritual.active && ritual.barrier && !ritual.powerups && ritual.event=="ritual_magician_start" &&
+          ritual.location && crane.ritualState==2,"Incomplete magician start");
+}
+void MapProgram::advanceRitual(float time,bool present,int round,int alive,int point) {
+    auto& r=ritual;
+    r.spawn=false;
+    if(r.active && (time>=r.defenseAt || time>=r.spawnAt)) {
+        check(alive>=0 && alive<=6 && point>=0 && point<4,"Invalid defense state");
+        r.present=present;r.round=round;r.alive=alive;r.point=point;r.spawnDelay=spawnInterval(round);
+        Machine vm(*defenseCode,*this,serverFields);
+        if(time>=r.defenseAt)vm.run(Machine::defend);
+        if(r.active && time>=r.spawnAt)vm.run(Machine::wave);
+        if(!r.active) {
+            r.outcomeAt=time;r.spawnPC=0;
+            Machine end(*questCode,*this,serverFields);
+            if(r.complete)end.run(Machine::success,0,{string("magician"),Machine::Entity{0}});
+            else end.run(Machine::failure,0,{string("magician")});
+            check(r.outcomePC && !r.barrier && r.powerups,"Invalid ritual outcome");
+        }
+    }
+    if(r.outcomePC && time>=r.outcomeAt) {
+        Machine end(*questCode,*this,serverFields);
+        if(r.complete)end.run(Machine::success,0,{string("magician"),Machine::Entity{0}});
+        else end.run(Machine::failure,0,{string("magician")});
+        check(!r.outcomePC && (r.complete?(r.relic && r.glow==2 && crane.ritualState==3):
+              crane.ritualState==1),"Invalid ritual cleanup");
+    }
 }
 
 void MapProgram::revealKey() {

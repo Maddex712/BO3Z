@@ -132,6 +132,12 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             }
             if(s.hasKey)text("SUMMONING KEY",122,height-153,18,gold,0);
             if(s.hasPen)text("FOUNTAIN PEN",122,height-178,18,gold,0);
+            if(s.hasWorm)text("GATEWORM",122,height-178,18,gold,0);
+            auto& ritual=s.scripts.ritual;
+            if(ritual.active || ritual.outcomePC)
+                text(!ritual.active?(ritual.complete?"RITUAL COMPLETE":"RITUAL FAILED"):
+                     !s.inRitualRoom()?"RETURN TO THE RITUAL    "+to_string(max(1,int(ceil(ritual.grace)))):
+                     "DEFEND THE RITUAL    "+to_string(int(ritual.progress))+"%",x,110,23,gold,.5f);
 
             if(s.announcement>0 || s.nextRound>0)
                 text(s.nextRound>0?"ROUND CLEAR":"ROUND  "+to_string(s.round),x,85,35,cream,.5f,
@@ -142,7 +148,8 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.quickRevive)text("QUICK REVIVE",122,height-128,18,0x83dcff,0);
             if(s.recovery>0)text("REVIVING   "+to_string(int(ceil(s.recovery))),x,y+116,24,cream,.5f);
             else if(s.nearPen())text("E   TAKE FOUNTAIN PEN",x,y+116,24,gold,.5f);
-            else if(s.atMagicianTable())text("E   PLACE FOUNTAIN PEN",x,y+116,24,gold,.5f);
+            else if(int action=s.tableAction())text(action==6?"E   PLACE FOUNTAIN PEN":action==7?"E   BEGIN RITUAL":
+                    action==8?"E   TAKE GATEWORM":"SUMMONING KEY REQUIRED",x,y+116,24,gold,.5f);
             else if(s.shockTarget()>=0)text("LEFT CLICK   SHOCK",x,y+116,24,0xe2b7ff,.5f);
             else if(s.hookTarget()>=0)text("RIGHT CLICK   GRAPPLE",x,y+116,24,0xe2b7ff,.5f);
             else if(s.nearKey())text(s.beast?"V   SMASH CRATE":"E   TAKE SUMMONING KEY",x,y+116,24,gold,.5f);

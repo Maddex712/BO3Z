@@ -15,7 +15,7 @@ struct Enemy {
     Vec feet;
     int id,health;
     float yaw=0,stride=0,windup=0,cooldown=0,hurt=0,fall=0,stuck=0;
-    bool keeper=false;
+    bool keeper=false,defender=false;
 };
 struct Solo {
     struct Drop {
@@ -48,7 +48,9 @@ struct Solo {
     bool nearKey() const;
     bool nearPen() const;
     bool atMagicianTable() const;
-    bool hasPen=false,penPlaced=false;
+    bool hasPen=false,penPlaced=false,hasWorm=false;
+    bool inRitualRoom() const;
+    int tableAction() const;
     bool beast=false,crateBroken=false,hasKey=false;
     float transformed=0,shock=0;
     int hookTarget() const;
@@ -125,6 +127,9 @@ private:
     void tick(Input input);
     void fight(bool slash);
     void updateAmbush(float previous);
+    std::vector<int> defenseBag;
+    void spawnKeeper(World::Placement portal,int index,bool defender);
+    void updateRitual();
     void pursue(Enemy& e);
 };
 }

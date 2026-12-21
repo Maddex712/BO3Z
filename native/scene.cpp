@@ -58,6 +58,7 @@ uniform sampler2D occlusionMap;
 uniform bool hasOcclusion;
 uniform int mode;
 uniform vec3 lamps[12];
+uniform vec4 ritualLight;
 uniform vec4 energy[12];
 uniform int lampCount;
 uniform int emissive;
@@ -113,6 +114,12 @@ void main(){
         float attenuation=pow(clamp(1.-r2/limit,0.,1.),2.)/(1.+r2/7200.);
         float shade=lampVisibility(i,n*.9-dir);
         light+=energy[i].rgb*attenuation*dot(n,normalize(dir))*(.10+.90*shade);
+    }
+    if(ritualLight.w>0.) {
+        vec3 delta=ritualLight.xyz-world;
+        float d2=dot(delta,delta);
+        float glow=max(0.,1.-d2/(ritualLight.w*ritualLight.w));
+        light+=vec3(1.,.15,.035)*glow*glow*(.35+max(0.,dot(n,delta)*inversesqrt(1.+d2)));
     }
     vec3 c=albedo.rgb*light;
     if(emissive==1)c+=vec3(2.3,1.4,.58)*(.65+.35*albedo.r);
@@ -508,7 +515,8 @@ Scene::~Scene()=default;
 size_t Scene::textures() const {return impl->images.size();}
 
 unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
-                     const function<void(float,float)>& actors,span<const Vec> pickupLights,bool crateBroken,bool restart,bool reviveOn) {
+                     const function<void(float,float)>& actors,span<const Vec> pickupLights,bool crateBroken,bool restart,
+                     bool reviveOn,const Vec* ritual) {
     auto& r=*impl;
     if(restart)r.visibleCenter={1e6f,1e6f,1e6f};
     if(r.broken!=crateBroken || r.reviveOn!=reviveOn || (restart && r.center!=r.start)) {
@@ -535,6 +543,8 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D,r.atlas);
     glActiveTexture(GL_TEXTURE0);
+    if(ritual)glUniform4f(loc("ritualLight"),(*ritual)[0],(*ritual)[1],(*ritual)[2]+32,235);
+    else glUniform4f(loc("ritualLight"),0,0,0,0);
     int n=min<size_t>(12,r.lights.size());
     glUniform1i(loc("lampCount"),n);
     if(n) {

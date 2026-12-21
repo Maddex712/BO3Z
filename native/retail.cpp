@@ -58,7 +58,8 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     bool burst=rig.size()==125,beast=rest && (rig.size()==107 || rig.size()==75);
     bool box=rest && rig.size()==3;
     bool cargo=rest && rig.size()==273,crane=rest && rig.size()==31;
-    bool stair=rest && (rig.size()==73 || rig.size()==104 || cargo || crane);
+    bool ritual=rest && rig.size()==45;
+    bool stair=rest && (rig.size()==73 || rig.size()==104 || cargo || crane || ritual);
     bool key=rest && (rig.size()==41 || box || stair || rig.size()==130);
     check((key || beast || rig.size()==(rest?(burst?125:126):105)) && start>=240 && start+name.size()<b.size() && string_view((char*)b.data()+start,name.size())==name,
           "Unsupported animation revision");
@@ -68,7 +69,8 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     auto last=u16(start-216);
     int channels=n[9];
     int expected=stair || rig.size()==130?int(rig.size())-1:key?(box?2:1):rest?(burst?117:121):108;
-    check(n[1]==(crane?2:0) && n[3]==(crane?4:rig.size()==104?1:0) &&
+    check(n[1]==(crane || (ritual && last==60)?2:0) &&
+          n[3]==(crane?4:ritual?(last==210?2:1):rig.size()==104?1:0) &&
           (beast?(channels>=75 && channels<=194):channels==expected) && n[0]+n[1]+n[2]+n[3]+n[4]==channels &&
           n[5]+n[6]+n[7]+n[8]==channels && last && last<=560,"Unsupported XAnim tracks");
     size_t ids=start+name.size()+1;
@@ -364,6 +366,15 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
             grappleIn=clip("grapple_in",0x545f933);
         }
     }
+    auto& keyRitual=world.ritualRig;
+    auto keyClip=[&](string action,size_t pos,size_t delta) {
+        return decodeClip(keyRitual.rig,keyRitual.tracks,keyRitual.names,
+                          "p7_fxanim_zm_zod_redemption_key_ritual_"+action+"_anim",
+                          pos-0x6e9c000,delta,&keyRitual.bind);
+    };
+    ritualStart=keyClip("start",0x6e9cd0f,36);
+    ritualLoop=keyClip("loop",0x6ea0195,52);
+    ritualEnd=keyClip("end",0x6ea4587,36);
     auto& keeper=world.keeperRig;
     keeperHead=keeper.bind.at(70).translation;
     constexpr size_t run=0xefafb58-0xef9e000,attackAt=0xef9edd5-0xef9e000;
@@ -555,6 +566,12 @@ vector<Sample> samples(int fd,int levelFd) {
     add(749,"portal_end_0.");
     add(464,"keeper_attack.");
     add(482,"vox_death_0.");
+    add(803,"ritual_key_start.");
+    add(801,"ritual_key_end.");
+    add(793,"barrier_up_00.");
+    add(792,"barrier_down.");
+    add(791,"worm_pickup.");
+    add(799,"ritual_death.");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

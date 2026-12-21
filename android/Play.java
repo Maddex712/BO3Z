@@ -53,7 +53,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private GLSurfaceView view;
     private Overlay overlay;
     private final Controls controls=new Controls();
-    private static final int STATE_SIZE=28;
+    private static final int STATE_SIZE=30;
     private final int[] state=new int[STATE_SIZE],previous=new int[STATE_SIZE];
     private int transformerStream;
     private long clock;
@@ -345,6 +345,10 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             line(c,""+v[2],173,h-55,36,gold);
             if((v[22]&1)!=0)line(c,"SUMMONING KEY",184,h-153,18,gold);
             if((v[22]&2)!=0)line(c,"FOUNTAIN PEN",184,h-178,18,gold);
+            if((v[22]&4)!=0)line(c,"GATEWORM",184,h-178,18,gold);
+            if(v[28]!=-1)line(c,v[29]>0?"RETURN TO THE RITUAL    "+v[29]:
+                    v[28]==-2?"RITUAL COMPLETE":v[28]==-3?"RITUAL FAILED":
+                    "DEFEND THE RITUAL    "+v[28]+"%",w/2,106,23,gold);
             if(v[19]>0) {
                 line(c,"BEAST    "+v[19],w-125,h-76,29,0xffe2b7ff);
                 line(c,"X   RETURN",w-125,h-33,20,white);
@@ -355,6 +359,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             }
             if(v[3]<100)line(c,""+v[3]+" HP",173,h-28,22,0xffff6a52);
             String message=v[10]>0?"REVIVING   "+v[10]:
+                    v[20]==9?"SUMMONING KEY REQUIRED":v[20]==8?"X   TAKE GATEWORM":v[20]==7?"X   BEGIN RITUAL":
                     v[20]==6?"X   PLACE FOUNTAIN PEN":v[20]==5?"X   TAKE FOUNTAIN PEN":
                     v[20]==4?"RT   SHOCK":v[20]==3?"LT   GRAPPLE":
                     v[20]==2?(v[19]>0?"B   SMASH CRATE":"X   TAKE SUMMONING KEY"):

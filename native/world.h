@@ -82,7 +82,13 @@ struct World {
     std::array<Material,12> stairMaterials;
     struct Placement {Vec pos{};float yaw=0;};
     Placement craneBase,crateStart,crateEnd,penDrop,penTable,ritualTable;
-    Vec ritualTrigger{};
+    Vec ritualTrigger{},defenseCenter{},defenseHalf{};
+    Placement ritualAnchor,ritualCircle;
+    Model circle;
+    int wormGlow=-1;
+    std::vector<Placement> defenseSpawns;
+    ViewModel ritualRig;
+    Model ritualKey,relic;
     std::vector<Placement> keeperSpawns;
     Model crane,cargo,pen,keeper;
     ViewModel keeperRig;

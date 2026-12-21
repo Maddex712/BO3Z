@@ -94,6 +94,20 @@ struct MapProgram {
     bool advanceCrane(float time);
     void takePen(float time);
     void placePen();
+    struct Ritual {
+        size_t defensePC=0,spawnPC=0,outcomePC=0;
+        float started=0,defenseAt=0,spawnAt=0,outcomeAt=0,endDuration=0;
+        float progress=0,duration=0,step=0,grace=0,spawnDelay=0;
+        int inside=-1,round=0,alive=0,point=-1,location=0,glow=0;
+        bool present=false,active=false,complete=false,relic=false,powerups=true;
+        bool barrier=false,spawn=false;
+        std::string event;
+    } ritual;
+    std::shared_ptr<const Bytes> defenseCode;
+    std::vector<float> spawnIntervals;
+    float spawnInterval(int round) const;
+    void startRitual(float time,float endDuration);
+    void advanceRitual(float time,bool present,int round,int alive,int point);
     int beastCharges=0;
     float mana=0;
     bool manaEmpty=false;
