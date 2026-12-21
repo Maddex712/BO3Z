@@ -131,6 +131,7 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
                 text("/  "+to_string(s.reserve),width-40,height-35,27,cream,1);
             }
             if(s.hasKey)text("SUMMONING KEY",122,height-153,18,gold,0);
+            if(s.hasPen)text("FOUNTAIN PEN",122,height-178,18,gold,0);
 
             if(s.announcement>0 || s.nextRound>0)
                 text(s.nextRound>0?"ROUND CLEAR":"ROUND  "+to_string(s.round),x,85,35,cream,.5f,
@@ -140,6 +141,8 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.instaKill>0)text("INSTA-KILL    "+to_string(int(ceil(s.instaKill))),x,height-38,22,gold,.5f);
             if(s.quickRevive)text("QUICK REVIVE",122,height-128,18,0x83dcff,0);
             if(s.recovery>0)text("REVIVING   "+to_string(int(ceil(s.recovery))),x,y+116,24,cream,.5f);
+            else if(s.nearPen())text("E   TAKE FOUNTAIN PEN",x,y+116,24,gold,.5f);
+            else if(s.atMagicianTable())text("E   PLACE FOUNTAIN PEN",x,y+116,24,gold,.5f);
             else if(s.shockTarget()>=0)text("LEFT CLICK   SHOCK",x,y+116,24,0xe2b7ff,.5f);
             else if(s.hookTarget()>=0)text("RIGHT CLICK   GRAPPLE",x,y+116,24,0xe2b7ff,.5f);
             else if(s.nearKey())text(s.beast?"V   SMASH CRATE":"E   TAKE SUMMONING KEY",x,y+116,24,gold,.5f);

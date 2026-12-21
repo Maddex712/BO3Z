@@ -162,6 +162,7 @@ ScriptStats resolve(const Registry& common,const Registry& local,const string& r
 // PC v1c opcode aliases used by the supported map exports. Decode locally,
 // never jump to bytecode addresses or install executable code.
 enum class Op {
+    Switch,EvalFieldVariableRef,
     Wait,DevblockBegin,IW_SingleEndon,IW_SingleWaitTill,IW_SetWaittillVariableFieldCached,
     ClearParams,JumpOnFalseExpr,JumpOnTrueExpr,Equal,
     CheckClearParams,PreScriptCall,GetZero,GetString,
@@ -433,6 +434,29 @@ Op decode(uint16_t op) {
     case 0x2a3:case 0xc16:case 0x8e3:return Op::Return;
     case 0x1553:case 0x19bd:case 0xd57:return Op::Equal;
     case 0xd0a:case 0x183e:return Op::JumpOnTrueExpr;
+    case 0x490:case 0x7d8:case 0xe9f:case 0x190e:case 0x1c68:case 0x56f:return Op::Plus;
+    case 0x7d1:return Op::IW_GetLevel;
+    case 0x6bd:case 0xd50:case 0x1427:case 0x18f5:return Op::ScriptMethodCall;
+    case 0x55a:case 0x1254:case 0x13cf:case 0x1f16:return Op::GetFloat;
+    case 0x844:case 0x17e9:return Op::Wait;
+    case 0x1e3d:case 0x7b1:return Op::SafeCreateLocalVariables;
+    case 0x6ba:case 0x1143:case 0x115c:return Op::EvalLocalVariableCached;
+    case 0x6e5:case 0xdca:case 0x1351:case 0x1592:case 0x1ce4:case 0x1f99:case 0x1458:return Op::EvalLocalVariableRefCached;
+    case 0xb57:return Op::JumpOnFalse;
+    case 0xc73:return Op::Switch;
+    case 0xdbf:case 0xdee:case 0xe51:return Op::Jump;
+    case 0x6ef:case 0xab3:case 0xdba:case 0x1f3e:return Op::CastFieldObject;
+    case 0x84:case 0x4c0:return Op::EvalFieldVariable;
+    case 0xe7d:case 0x1960:return Op::EvalFieldVariableRef;
+    case 0xcd7:case 0x1897:return Op::SafeCreateLocalVariables;
+    case 0x815:case 0xe19:case 0x11d4:return Op::EvalLocalVariableRefCached;
+    case 0x110:return Op::SetVariableField;
+    case 0xea6:return Op::Switch;
+    case 0x11c8:case 0x1307:case 0x1ca5:case 0x1e99:return Op::Jump;
+    case 0xfbc:return Op::GetSelf;
+    case 0x1489:case 0x170d:case 0x1d74:return Op::ScriptMethodCall;
+    case 0xe62:case 0x1fdf:return Op::Plus;
+    case 0x3b8:case 0x19c5:case 0x1ba5:return Op::IW_GetLevel;
     default:throw runtime_error("Unimplemented GSC opcode "+to_string(op));
     }
 }
@@ -466,10 +490,13 @@ struct Machine {
             p+=8+4*n;
         }
     }
+    static constexpr unsigned crane=0x661aecc,drop=0xc2c28545,keepers=0x984725d6;
     struct Entity {unsigned index;};
+    static constexpr unsigned pickupSound=0x9708cb71,ritualReady=0xf8bb3971;
+    struct PlacementField {unsigned hash;};
     enum class Array {Entities,ByName};
     struct Function {unsigned symbol,space;};
-    using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function,float>;
+    using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function,float,PlacementField>;
     span<const string> districts;
     map<string,Entity> named;
     unsigned districtArray=0;
@@ -492,14 +519,15 @@ struct Machine {
             check(!stack.empty(),"Script stack underflow");
             auto value=std::move(stack.back());stack.pop_back();return value;
         };
-        enum class Ref {None,Local,Level,Self,Element};
+        enum class Ref {None,Local,Level,Self,Element,Placement};
         Ref target=Ref::None;
         string key;
         if(resume) {
             check(resume->pc>=begin && resume->pc<stop && !(resume->pc&1),"Bad script return address");
             pc=resume->pc;
             for(auto& value:resume->locals)locals.emplace_back(value);
-            stack.emplace_back(0);
+            // A suspended method supplies a return value. An opcode Wait does not.
+            if(symbol!=crane || !out.crane.state)stack.emplace_back(0);
         }
         auto save=[&](){
             // Both suspended exports have only string parameters as locals.
@@ -564,7 +592,17 @@ struct Machine {
             case Op::Wait:{
                 // This initialization thread only waits between registrations.
                 // Schedule the results on the match clock without blocking load.
-                float delay=get<float>(pop());
+                float delay=number(pop());
+                if(symbol==crane) {
+                    check(out.crane.state==1 && locals.empty() && stack.empty() && !frame &&
+                          delay>0 && delay<60,"Bad crane delay");
+                    out.crane.pc=pc;out.crane.wake=out.crane.started+delay;
+                    return;
+                }
+                if(symbol==drop) {
+                    check(delay==0 && stack.empty(),"Unsupported delayed memento");
+                    break;
+                }
                 check((grapple || symbol==setup) && stack.empty() && delay>0 && delay<=1 && pendingHook<0,"Bad registration delay");
                 readyTime+=delay;break;
             }
@@ -619,7 +657,8 @@ struct Machine {
             case Op::Minus:case Op::Plus:case Op::GreaterThan:case Op::LessThanOrEqualTo:{
                 auto rhs=pop(),lhs=pop();
                 if(op==Op::Plus && holds_alternative<string>(lhs)) {
-                    stack.emplace_back(get<string>(lhs)+to_string(get<int>(rhs)));break;
+                    stack.emplace_back(get<string>(lhs)+(holds_alternative<string>(rhs)?
+                                       get<string>(rhs):to_string(get<int>(rhs))));break;
                 }
                 float a=number(lhs),b=number(rhs);
                 if(op==Op::GreaterThan)stack.emplace_back(int(a>b));
@@ -675,6 +714,11 @@ struct Machine {
             case Op::SetVariableField:{
                 auto value=pop();
                 switch(target) {
+                case Ref::Placement:
+                    check(get<PlacementField>(value).hash==ref,"Invalid memento placement");
+                    if(ref==0x722885f3)out.crane.positioned=true;
+                    else out.crane.oriented=true;
+                    break;
                 case Ref::Local:locals.at(ref)=value;break;
                 case Ref::Element:named[key]=get<Entity>(value);break;
                 case Ref::Self:
@@ -714,8 +758,17 @@ struct Machine {
                 break;
             case Op::CastFieldObject:
                 check(!stack.empty() && holds_alternative<Entity>(stack.back()),"Invalid script object");break;
+            case Op::EvalFieldVariableRef:
+                aligned(4);ref=u(pc);pc+=4;
+                check(symbol==drop && get<Entity>(pop()).index==1,"Invalid memento");
+                target=Ref::Placement;break;
             case Op::EvalFieldVariable:
                 aligned(4);
+                if(symbol==drop) {
+                    check(get<Entity>(pop()).index==0 && (u(pc)==0x722885f3 || u(pc)==0x6ab6f4fd),
+                          "Unknown memento drop field");
+                    stack.emplace_back(PlacementField{u(pc)});pc+=4;break;
+                }
                 if(symbol==setup && u(pc)==0xb07228b6) {
                     pc+=4;stack.emplace_back(out.switches.at(get<Entity>(pop()).index).binding.target);break;
                 }
@@ -723,6 +776,23 @@ struct Machine {
                 check(!grapple,"Invalid grapple field");
                 stack.emplace_back(districts[get<Entity>(pop()).index]);break;
             case Op::IsDefined:stack.emplace_back(int(!holds_alternative<monostate>(pop())));break;
+            case Op::Switch:{
+                auto match=get<string>(pop());
+                aligned(4);
+                size_t table=pc+4+u(pc);
+                check(table+4<=stop && !(table&3),"Invalid switch table");
+                unsigned count=u(table);
+                check(count<=64 && table+4+8*count<=stop,"Invalid switch entries");
+                pc=table+4+8*count;
+                for(size_t entry=table+4;entry<table+4+8*count;entry+=8) {
+                    // String cases use a relocation even when the operand is zero.
+                    if(pathAt(b,strings.at(entry))!=match)continue;
+                    auto dest=int64_t(entry+8)+field<int32_t>(b,entry+4);
+                    check(dest>=int64_t(begin) && dest<int64_t(stop) && !(dest&1),"Invalid switch destination");
+                    pc=size_t(dest);break;
+                }
+                break;
+            }
             case Op::JumpOnFalseExpr:case Op::JumpOnTrueExpr:
             case Op::Jump:case Op::JumpOnTrue:case Op::JumpOnFalse:{
                 int offset=field<int16_t>(b,pc);pc+=2;
@@ -746,13 +816,14 @@ struct Machine {
                 string receiver;
                 bool quest=self=="@key";
                 int hook=-1;
+                if(symbol==pickupSound && op==Op::ScriptMethodCall)receiver=get<string>(pop());
                 if(grapple && op==Op::ScriptMethodCall)hook=int(get<Entity>(pop()).index);
                 if(quest && op==Op::ScriptMethodCall && !level) {
                     receiver=get<string>(pop());
                     check(receiver=="quest_key_pickup","Unknown quest receiver");
                 }
                 unsigned object=~0u;
-                if(boxes && !level && op!=Op::ScriptFunctionCall)object=get<Entity>(pop()).index;
+                if((boxes || symbol==drop) && !level && op!=Op::ScriptFunctionCall)object=get<Entity>(pop()).index;
                 else if(op==Op::ScriptMethodThreadCall && !level) {
                     check(!grapple,"Invalid grapple thread");
                     receiver=districts[get<Entity>(pop()).index];
@@ -833,6 +904,53 @@ struct Machine {
                         out.hookReady[hook]=readyTime;
                         pendingHook=-1;
                     }
+                } else if(symbol==pickupSound) {
+                    check(receiver=="@solo" && f.space==0x4624f91a && f.symbol==0x921a1574,
+                          "Unknown pickup sound call");
+                    out.crane.pickupSound=str(0);
+                } else if(symbol==ritualReady) {
+                    check(level && f.symbol==0x74d6b22f,"Unknown ritual notification");
+                    if(f.space==0xad23e503)out.crane.ready=str(0);
+                    else if(f.space==0x71e9cb84 && str(0)=="ritual_state_magician")out.crane.ritualState=num(1);
+                    else if(f.space==0x71e9cb84 && str(0)=="quest_state_magician")out.crane.questState=num(1);
+                    else throw runtime_error("Unknown ritual field");
+                } else if(symbol==crane) {
+                    auto& c=out.crane;
+                    if(level && f.space==0xad23e503 && f.symbol==0x1ab5ebec) {
+                        check(c.signal.empty() && locals.empty(),"Duplicate crane wait");
+                        c.signal=str(0);c.pc=pc;return;
+                    } else if(level && f.space==0x71e9cb84 && f.symbol==0x74d6b22f) {
+                        check(str(0)=="junction_crane_state" && c.started>=0,"Unexpected crane field");
+                        c.state=num(1);
+                    } else {
+                        check(f.space==0x1f61c67f && f.symbol==drop && str(0)=="memento_magician_drop",
+                              "Unexpected crane release");
+                        run(drop,depth+1,stack);
+                    }
+                } else if(symbol==drop || symbol==keepers) {
+                    auto& c=out.crane;
+                    if(f.space==0x1f61c67f && f.symbol==0x6ada35ba) {
+                        check(str(1)=="targetname","Unknown entity selector");
+                        if(str(0)=="memento_magician_drop_phrase")result=monostate{};
+                        else {check(str(0)=="ritual_zombie_spawner","Unknown ritual entity");result=Entity{2};}
+                    } else if(f.space==0x4624f91a && f.symbol==0x836451f4) {
+                        check(str(0)=="memento_magician_drop","Unknown memento type");
+                        result=str(0).substr(8,str(0).size()-13);
+                    } else if(level && f.space==0xf37770c8 && f.symbol==0x1f5d26ed) {
+                        check(str(0)=="ritual_magician" && str(1)=="memento_magician","Unknown inventory item");
+                        c.item=str(1);result=Entity{1};
+                    } else if(f.space==0x14b42b8a && f.symbol==0x7922262b) {
+                        check(str(0)=="memento_magician_drop_point" && str(1)=="targetname","Missing drop point");
+                        result=Entity{0};
+                    } else if(object==1 && f.space==0x71e9cb84 && f.symbol==0x74d6b22f) {
+                        if(str(0)=="item_glow_fx")c.glow=num(1);
+                        else check(str(0)=="set_fade_material" && num(1)==1,"Unknown memento field");
+                    } else if(object==1 && f.space==0x1f61c67f && f.symbol==0xbb863f19)c.visible=true;
+                    else if(object==1 && f.space==0x1f61c67f && f.symbol==0x310ccafa)c.usable=true;
+                    else if(f.space==0x1f61c67f && f.symbol==keepers && symbol==drop)run(keepers,depth+1,stack);
+                    else if(level && symbol==keepers && f.space==0xad23e503 && f.symbol==0x1ab5ebec) {
+                        c.found=str(0);return;
+                    } else throw runtime_error("Unknown memento method");
                 } else if(quest) {
                     if(level && f.space==0xad23e503 && f.symbol==0x1ab5ebec) {
                         check(str(0)=="initial_blackscreen_passed","Unknown quest startup signal");
@@ -980,8 +1098,12 @@ MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t ho
     stairs.run(0x680ab134);
     check(out.stairSwitch.size()==6,"Incomplete stair switch registration");
     out.questCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_quest.gsc").bytecode));
+    out.craftCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_craftables.gsc").bytecode));
     Machine quest(*out.questCode,out,out.serverFields);
     quest.run(0x8ac925ef,0,{},"@key");
+    quest.run(Machine::crane);
+    check(out.crane.pc && count_if(out.switches.begin(),out.switches.end(),
+          [&](auto& box){return box.signal==out.crane.signal;})==1,"Missing crane circuit");
     check(out.revivePrice>0 && out.revivePrice<10000,"Invalid perk price");
     check(out.initialized && out.waits.size()==3,"Incomplete map setup");
     return out;
@@ -1001,7 +1123,38 @@ bool MapProgram::shockBox(size_t index,float time,string weapon,int damage) {
           box.startSound=="zmb_bm_interaction_machine_start" && box.loopSound=="zmb_bm_interaction_machine_loop" &&
           box.animation=="p7_fxanim_zm_zod_power_box_bundle","Invalid powered transformer state");
     box.activated=time;
+    if(box.signal==crane.signal) {
+        crane.started=time;
+        Frame next{Machine::crane,crane.pc,{}};
+        Machine(*questCode,*this,serverFields).run(next.symbol,0,{}, {},&next);
+        check(crane.wake>time,"Crane did not start");
+    }
     return true;
+}
+
+bool MapProgram::advanceCrane(float time) {
+    if(crane.wake<0 || !isfinite(time) || time<crane.wake)return false;
+    Frame next{Machine::crane,crane.pc,{}};
+    crane.wake=-1;crane.pc=0;
+    Machine(*questCode,*this,serverFields).run(next.symbol,0,{}, {},&next);
+    check(crane.positioned && crane.oriented && crane.visible && crane.usable &&
+          crane.found=="memento_magician_found","Incomplete memento release");
+    return true;
+}
+
+void MapProgram::takePen() {
+    check(crane.visible && crane.usable && crane.item=="memento_magician","No memento to collect");
+    Machine(*craftCode,*this,serverFields).run(Machine::pickupSound,0,{crane.item},"@solo");
+    check(crane.pickupSound=="zmb_zod_memento_pickup","Unexpected memento pickup");
+    crane.usable=crane.visible=false;
+    crane.glow=0;
+}
+
+void MapProgram::placePen() {
+    check(!crane.pickupSound.empty() && crane.ready.empty(),"No carried memento");
+    Machine(*craftCode,*this,serverFields).run(Machine::ritualReady,0,{crane.item.substr(8)});
+    check(crane.ready=="ritual_magician_ready" && crane.ritualState==1 && crane.questState==2,
+          "Incomplete ritual registration");
 }
 
 void MapProgram::revealKey() {

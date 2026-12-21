@@ -70,6 +70,9 @@ vector<Vec> starts(string_view text,World& world) {
         bool hook=name=="grapple_target" && value("model")=="p7_zm_zod_beast_gargoyle";
         bool box=value("prefabname")=="powerbox";
         bool stair=name=="stair_staircase" || name=="stair_gate";
+        bool pen=name=="memento_magician_drop_point" || name=="quest_ritual_item_placed_magician";
+        bool table=name=="ritual_pedestal" && value("script_string")=="ritual_magician";
+        bool useTable=name=="quest_ritual_usetrigger_magician";
         bool crate=value("scriptbundlename")=="p7_fxanim_zm_zod_crate_breakable_03_start_bundle";
         bool unlock=name=="unlock_quest_key" && note=="beast_melee_only";
         bool key=name=="quest_key_pickup" && value("model")=="p7_fxanim_zm_zod_summoning_key_mod";
@@ -78,13 +81,19 @@ vector<Vec> starts(string_view text,World& world) {
         bool candle=fx.starts_with("light/fx_light_candle_");
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
         if(!stair && !box && !hook && !kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
-           !burst && name!="initial_spawn_points")continue;
+           !pen && !table && !useTable && !burst && name!="initial_spawn_points")continue;
         auto p=item.find("\"origin\" \"");
         Vec v{};
         check(p!=string_view::npos && sscanf(string(item.substr(p+10,96)).c_str(),"%f %f %f",
               &v[0],&v[1],&v[2])==3,"Missing spawn coordinates");
         for(float x:v) check(isfinite(x) && abs(x)<50000,"Invalid spawn coordinates");
-        if(stair) {
+        if(useTable)world.ritualTrigger=v;
+        else if(pen || table) {
+            float yaw;
+            check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1 && isfinite(yaw),"Invalid ritual orientation");
+            auto& dest=table?world.ritualTable:name=="memento_magician_drop_point"?world.penDrop:world.penTable;
+            dest={v,yaw*.01745329252f};
+        } else if(stair) {
             auto& route=world.stairs[value("script_string")];
             auto flag=value("script_flag_set");
             check(!flag.empty() && (route.flag.empty() || route.flag==flag),"Stair flag mismatch");
@@ -167,6 +176,8 @@ vector<Vec> starts(string_view text,World& world) {
         }
         check(found,"Missing gate model origin");
     }
+    check(world.penDrop.pos!=Vec{} && world.penTable.pos!=Vec{} && world.ritualTrigger!=Vec{} &&
+          world.ritualTable.pos!=Vec{},"Missing magician entities");
     check(world.stairs.size()==5,"Missing mechanical stairs");
     for(auto& [_,route]:world.stairs)
         check(route.gates.size()==2 && route.base.pos!=Vec{},"Incomplete stair assembly");
@@ -482,8 +493,10 @@ void readRig(World& w,const Region& body,const Region& strings) {
 // carries the actual rest positions separately in the absolute bind table.
 void appendRig(ViewModel& model,const Region& r,size_t name,string_view label,unsigned n) {
     unsigned first=model.rig.size();
-    check(r.view().substr(name-r.base).starts_with(label) && r.get<uint8_t>(name-384)==n &&
-          first+n<=model.bind.size(),"Unexpected first-person skeleton");
+    unsigned extra=r.get<uint16_t>(name-382);
+    check(r.view().substr(name-r.base).starts_with(label) && r.get<uint8_t>(name-384)+extra==n &&
+          first+n<=273,"Unexpected skeleton");
+    model.bind.resize(first+n);
     size_t ids=name+label.size()+1,parents=ids+n*4,rot=parents+n-1;
     size_t offset=rot+8*(n-1),bind=offset+12*(n-1)+5*n-4;
     for(unsigned i=0;i<n;i++) {
@@ -491,7 +504,9 @@ void appendRig(ViewModel& model,const Region& r,size_t name,string_view label,un
         if(i) {
             unsigned distance=r.get<uint8_t>(parents+i-1);
             check(distance && distance<=i,"Invalid first-person joint parent");
-            j.parent=first+i-distance;
+            // Extra client bones store the parent index directly.
+            j.parent=first+(i+extra>=n?distance:i-distance);
+            check(j.parent<first+i,"Invalid client bone parent");
             for(unsigned k=0;k<4;k++)j.rotation[k]=halfFloat(r.get<uint16_t>(rot+(i-1)*8+k*2));
             j.offset=r.get<Vec>(offset+(i-1)*12);
         } else if(first) j.name="tag_weapon_right";
@@ -824,6 +839,12 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& em
         }
         if(d>12000*12000) continue;
         w.nearby++;
+        auto tag=placements.get<uint32_t>(p+108);
+        if(tag>=5023 && tag<=5025) {
+            auto& dest=tag==5023?w.craneBase:tag==5024?w.crateStart:w.crateEnd;
+            dest={vec(0),atan2(vec(12)[1],vec(12)[0])};
+            continue;
+        }
         auto ref=modelsToLod.find(placements.get<uint64_t>(p+88));
         if(ref==modelsToLod.end()) continue;
         auto record=lodRecords.find(ref->second);
@@ -929,13 +950,14 @@ void placeRevive(World& w,const Region& r,const Catalog& catalog,unsigned imageC
     w.transforms.push_back(t);
 }
 void beastModels(World& w,const Region& arms,const Region& orb,const Region& gargoyle,const Region& boxes,
-                 const Catalog& catalog,unsigned imageCount) {
+                 const Region& pen,const Catalog& catalog,unsigned imageCount) {
     Images images;
     for(unsigned i=0;i<imageCount;++i) {
         const auto& name=catalog.imageName(i);
         if(!name.starts_with("i_wpn_t7_zmb_zod_tentacle_") && !name.starts_with("i_mtl_p7_zm_zod_") &&
            !name.starts_with("i_t7_") && !name.starts_with("i_mtl_p7_cai_abdeen_fence") &&
-           !name.starts_with("i_mlt_p7_zm_zod_beast_gargoyle"))continue;
+           !name.starts_with("i_mtl_p7_crate_") && !name.starts_with("i_mtl_p7_pallet_") &&
+           !name.starts_with("i_mtl_p7_wall_mobile_") && !name.starts_with("i_mlt_p7_zm_zod_beast_gargoyle"))continue;
         auto [it,fresh]=images.emplace(name,i);
         if(!fresh && catalog.imagePixels(it->second)<65536 && catalog.imagePixels(it->second)<catalog.imagePixels(i))
             it->second=i;
@@ -960,6 +982,41 @@ void beastModels(World& w,const Region& arms,const Region& orb,const Region& gar
         int tip=images.at(i?"i_wpn_t7_zmb_zod_tentacle_electric_c":"i_wpn_t7_zmb_zod_tentacle_claw_c");
         m.images={tip,ambient,tip,tip};
     }
+    check(w.craneBase.pos!=Vec{} && w.crateStart.pos!=Vec{} && w.crateEnd.pos!=Vec{},"Missing crane placement");
+    w.craneRig.names=w.cargoRig.names=w.bloodhound.names;
+    appendRig(w.craneRig,boxes,0x83c3557,"p7_fxanim_zm_zod_crane_crate_mod",31);
+    appendRig(w.cargoRig,boxes,0x83fed46,"p7_fxanim_zm_zod_crate_breakable_03_mod",273);
+    mesh(w.crane,boxes,0x83c3d59,"p7_fxanim_zm_zod_crane_crate_lod0",true);
+    mesh(w.cargo,boxes,0x8402feb,"p7_zm_zod_crate_breakable_03_lod0",true);
+    mesh(w.pen,pen,0x6c56f5c,"p7_zm_zod_fountain_pen_lod0",false);
+    check(w.pen.counts.size()==6 && w.crane.counts.size()==10 && w.cargo.counts.size()==11,"Unknown Junction mesh");
+    for(int i=0;i<6;i++)w.pen.images.push_back(images.at(i<3?"i_mtl_p7_zm_zod_fountain_pen_whole_c":
+                                                        "i_mtl_p7_zm_zod_fountain_pen_case_whole_c"));
+    auto surface=[&](Model& model,Material& m,string image,size_t constants=0) {
+        if(constants)colorConstants(m,boxes,constants-boxes.base);
+        check(images.contains(image),"Missing crane texture");
+        int id=images.at(image);
+        if(image.ends_with("_m"))m.mask=id;
+        else m.image=id;
+        model.images.push_back(id);
+    };
+    // Surface order comes from the full-detail bindings in the two XModels.
+    constexpr const char* armImages[]={
+        "i_t7_micro_metal_painted_rough_01_c","i_t7_micro_metal_painted_rough_01_c",
+        "i_mtl_p7_zm_zod_crane_gear_01_m","i_t7_rope_nylon_02_c","i_t7_rope_nylon_02_c",
+        "i_mtl_p7_zm_zod_crane_claw_01_m","i_mtl_p7_wall_mobile_dep_decal_details_01_c",
+        "i_mtl_p7_zm_zod_crane_gear_02_m","i_t7_decal_line_horizontal_black_c","i_t7_micro_dusty_01_c"};
+    constexpr size_t armColors[]={0x839f265,0x83a05ca,0x83a1331,0,0,0x83a336d,0,0x83bc092,0,0};
+    for(unsigned i=0;i<w.craneMaterials.size();i++)
+        surface(w.crane,w.craneMaterials[i],armImages[i],armColors[i]);
+    constexpr const char* boxImages[]={
+        "i_mtl_p7_zm_zod_crate_keeper_01_stickers_c","i_mtl_p7_zm_zod_beast_door_set_text_02a_c",
+        "i_mtl_p7_zm_zod_crate_keeper_01_text_burn_c","i_mtl_p7_zm_zod_beast_door_set_chains_c",
+        "i_mtl_p7_crate_wood_02_nail_c","i_t7_rope_nylon_02_c","i_t7_rope_nylon_02_c",
+        "i_mtl_p7_zm_zod_beast_door_set_lock_m","i_t7_micro_wood_rough_03_c",
+        "i_t7_micro_wood_rough_03_c","i_mtl_p7_pallet_wood_splinters_c"};
+    for(unsigned i=0;i<w.cargoMaterials.size();i++)
+        surface(w.cargo,w.cargoMaterials[i],boxImages[i],i==7?0x83fb2a0:i==8 || i==9?0x83fc343:0);
     w.stairRig.names=w.grillRig.names=w.bloodhound.names;
     appendRig(w.stairRig,boxes,0x8366219,"p7_fxanim_zm_zod_mechanical_stairs_mod",73);
     appendRig(w.grillRig,boxes,0x8393b4c,"p7_fxanim_zm_zod_gate_scissor_short_mod",104);
@@ -1113,10 +1170,11 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region power(0x4f5c800,0x4f77800);
     Region gargoyle(0xc79bc00,0xc79ce00),boxes(0x834f000,0x8450000),grill(0x5cc4900,0x5cca000);
     Region hookIcon(0x57d5300,0x57d64d8);
+    Region pen(0x6c56000,0x6c59000);
     Region arms(0x5416700,0x5605000),orb(0xc602800,0xc604000),keyIdle(0x6e96d00,0x6e97200);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes,&grill}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes,&grill,&pen}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -1186,7 +1244,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     placeProps(world,dir,models,metadata,placements,packages,imageCount,aliases);
     placeRevive(world,revive,packages,imageCount);
     powerModels(world,power,packages,imageCount);
-    beastModels(world,arms,orb,gargoyle,boxes,packages,imageCount);
+    beastModels(world,arms,orb,gargoyle,boxes,pen,packages,imageCount);
     world.boxRig.tracks=std::move(boxes.data);
     world.grillRig.tracks=std::move(grill.data);
     world.keyRig.tracks=std::move(keyIdle.data);

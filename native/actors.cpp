@@ -21,16 +21,20 @@ uniform vec2 zoom;
 uniform int kind;
 uniform vec4 jRot[110];
 uniform vec3 jPos[110];
+// The breakable crate exceeds the GLES 3.0 default vertex uniform limit.
+// Its full palette fits within one 16 KiB uniform block.
+layout(std140) uniform CargoRig {vec4 cRot[273];vec4 cPos[273];};
+uniform bool cargoRig;
 uniform float yaw,clockTime,aim,sway,armSide;
 uniform vec3 alignView;
 out vec2 uv;
 out vec3 pos;
 mat2 rot(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
 vec3 spin(vec3 v,int j){
-    vec4 q=jRot[j];
+    vec4 q=cargoRig?cRot[j]:jRot[j];
     return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);
 }
-vec3 pose(vec3 v,int j){return spin(v,j)+jPos[j];}
+vec3 pose(vec3 v,int j){return spin(v,j)+(cargoRig?cPos[j].xyz:jPos[j]);}
 void skin(out vec3 v){
     v=vec3(0.);
     surfaceNormal=vec3(0.);
@@ -62,7 +66,7 @@ void main(){
         float z=kind==9?v.x*1.02-10.1:v.x*1.005-.501;
         gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,z,v.x);
     } else {
-        if(kind==5 || kind==8 || kind==12 || kind==13)surfaceNormal=meshNormal.xyz*2.-1.;
+        if(kind==5 || kind==8 || kind==12 || kind==13 || kind==20)surfaceNormal=meshNormal.xyz*2.-1.;
         else if(kind==0 || kind==10 || kind==11 || kind>=14)skin(v);
         else {
             v=pose(position,39);
@@ -113,6 +117,10 @@ void main(){
         // The drop models carry a single-channel occlusion texture.
         vec3 gold=vec3(1.,.69,.16)*(.54+.64*diffuse)*albedo.r;
         color=vec4(gold+vec3(1.,.91,.54)*spec+vec3(.08,1.,.35)*(.16+.88*rim),1.);
+        return;
+    }
+    if(kind==20) {
+        color=vec4(albedo.rgb*(.85+.65*diffuse)+spec*.36+flinch*vec3(.46,.24,.05)*(.25+rim),1.);
         return;
     }
     if(kind==10 || kind==11) {
@@ -199,7 +207,18 @@ struct Buffer {
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
     Buffer bodies[2],heads[2],gun,hands,burst,gate;
-    Buffer tentacles[2],key,gargoyle,powerBox,stairs,grill;
+    Buffer tentacles[2],key,gargoyle,powerBox,stairs,grill,crane,cargo,pen;
+    GLuint cargoBuffer=0;
+    void cargoPalette(const Pose& pose) {
+        array<Quat,546> joints;
+        for(size_t i=0;i<273;i++) {
+            joints[i]=pose.at(i).rotation;
+            auto p=pose[i].translation;
+            joints[i+273]={p[0],p[1],p[2],0};
+        }
+        glBindBuffer(GL_UNIFORM_BUFFER,cargoBuffer);
+        glBufferData(GL_UNIFORM_BUFFER,sizeof(joints),joints.data(),GL_STREAM_DRAW);
+    }
     map<string,Buffer> power;
     int metal=-1,chalk=-1;
     map<string,GLuint> ui;
@@ -234,10 +253,15 @@ struct Actors::Impl {
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         }
     }
-    void draw(Buffer& b,int kind,const Material* surfaces=nullptr) {
+    void draw(Buffer& b,int kind,const Material* surfaces=nullptr,
+              const vector<pair<float,float>>* visibility=nullptr,float phase=0) {
         glBindVertexArray(b.vao);
         unsigned first=0,glass=0;
         for(size_t i=0;i<b.m->counts.size();++i) {
+            if(visibility) {
+                auto [from,to]=visibility->at(i);
+                if(phase<from || phase>=to){first+=b.m->counts[i];continue;}
+            }
             if(kind==14 && i==6) {
                 glass=first;first+=b.m->counts[i];continue;
             }
@@ -275,6 +299,7 @@ struct Actors::Impl {
         glDepthMask(GL_TRUE);glDisable(GL_BLEND);
     }
     ~Impl(){
+        glDeleteBuffers(1,&cargoBuffer);
         for(auto& [key,t]:ui)glDeleteTextures(1,&t);
         glDeleteProgram(panel);
         for(auto& [id,t]:maps)glDeleteTextures(1,&t);
@@ -316,6 +341,12 @@ void main(){
     impl->prepare(impl->hands,world.hands,catalog,110);
     impl->prepare(impl->gate,world.gate,catalog,0);
     impl->prepare(impl->stairs,world.staircase,catalog,73);
+    impl->prepare(impl->pen,world.pen,catalog,0);
+    impl->prepare(impl->crane,world.crane,catalog,31);
+    impl->prepare(impl->cargo,world.cargo,catalog,273);
+    glGenBuffers(1,&impl->cargoBuffer);
+    impl->cargoPalette(source.cargo.frames.front());
+    glUniformBlockBinding(impl->shader,glGetUniformBlockIndex(impl->shader,"CargoRig"),0);
     impl->prepare(impl->grill,world.grill,catalog,104);
     impl->prepare(impl->gargoyle,world.gargoyle,catalog,0);
     impl->prepare(impl->powerBox,world.powerBox,catalog,3);
@@ -394,6 +425,7 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
     }
     scene.draw(c,w,h,textures,[&](float zx,float zy){
         glUseProgram(r.shader);
+        glBindBufferBase(GL_UNIFORM_BUFFER,0,r.cargoBuffer);
         glUniform2f(r.loc("zoom"),zx,zy);
         glUniform3fv(r.loc("eye"),1,c.eye.data());
         glUniformMatrix3fv(r.loc("axes"),1,GL_FALSE,axes);
@@ -405,6 +437,32 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         for(auto& g:s.map.gates)if(s.closed(g)) {
             glUniform3fv(r.loc("origin"),1,g.pos.data());
             r.value("yaw",g.yaw);r.draw(r.gate,5);
+        }
+        auto& state=s.scripts.crane;
+        auto& base=s.map.craneBase;
+        if(hypot(base.pos[0]-c.eye[0],base.pos[1]-c.eye[1])<2000) {
+            float age=state.state?s.elapsed-state.started:0;
+            glUniform3fv(r.loc("origin"),1,base.pos.data());
+            r.value("yaw",base.yaw);
+            r.palette(assets.crane.sample(age/assets.crane.duration()),31);
+            r.draw(r.crane,18,s.map.craneMaterials.data());
+            // The moving crate is relative to the link joint, whose
+            // rotation differs from the static model's orientation.
+            auto q=s.map.craneRig.bind.at(2).rotation;
+            r.value("yaw",base.yaw+2*atan2(q[2],q[3]));
+            glUniform3fv(r.loc("origin"),1,s.map.crateStart.pos.data());
+            float phase=min(age/assets.cargo.duration(),1.f);
+            r.cargoPalette(assets.cargo.sample(phase));
+            glUniform1i(r.loc("cargoRig"),1);
+            r.draw(r.cargo,18,s.map.cargoMaterials.data(),&assets.cargoVisibility,phase);
+            glUniform1i(r.loc("cargoRig"),0);
+        }
+        if(state.visible || s.penPlaced) {
+            auto& p=s.penPlaced?s.map.penTable:s.map.penDrop;
+            glUniform3fv(r.loc("origin"),1,p.pos.data());
+            r.value("yaw",p.yaw);r.value("flinch",state.glow?1:0);
+            r.draw(r.pen,20);
+            r.value("flinch",0);
         }
         for(auto& [name,route]:s.map.stairs) {
             auto& base=route.base;

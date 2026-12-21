@@ -265,7 +265,7 @@ void Solo::reset() {
     cooldown=healDelay=invincible=accumulator=0;
     pending={};lethal=headshot=false;
     recovery=0;revivesUsed=0;quickRevive=false;
-    beast=crateBroken=hasKey=false;
+    beast=crateBroken=hasKey=hasPen=penPlaced=false;
     pulling=-1;aimHeld=false;pullTime=travelTime=0;
     usedBasins.clear();transformed=shock=0;manaTicks=0;
     drops.clear();bag.clear();
@@ -321,6 +321,24 @@ bool Solo::nearKey() const {
     for(auto& x:v)x/=d;
     float y=camera.yaw,p=camera.pitch;
     return dot(v,{cos(y)*cos(p),sin(y)*cos(p),sin(p)})>.74f && player.trace(camera.eye,v,d)>d-24;
+}
+bool Solo::nearPen() const {
+    if(beast || recovery || !scripts.crane.usable || !scripts.crane.visible)return false;
+    auto v=delta(map.penDrop.pos,camera.eye);
+    float d=sqrt(dot(v,v));
+    if(d<1 || d>96 || blocked(player.feet(),map.penDrop.pos))return false;
+    for(float& f:v)f/=d;
+    float y=camera.yaw,p=camera.pitch;
+    return dot(v,{cos(y)*cos(p),sin(y)*cos(p),sin(p)})>.70f && player.trace(camera.eye,v,d)>d-8;
+}
+bool Solo::atMagicianTable() const {
+    if(beast || recovery || !hasPen)return false;
+    auto v=delta(map.ritualTrigger,camera.eye);
+    float d=sqrt(dot(v,v));
+    if(d<1 || d>96 || abs(v[2])>64)return false;
+    for(float& f:v)f/=d;
+    float y=camera.yaw,p=camera.pitch;
+    return dot(v,{cos(y)*cos(p),sin(y)*cos(p),sin(p)})>.74f && player.trace(camera.eye,v,d)>d-34;
 }
 void Solo::endBeast() {
     pulling=-1;aimHeld=false;
@@ -447,6 +465,13 @@ bool Solo::beastInput(Input& in) {
     if(!beast && in.interact) {
         if(nearKey()) {
             hasKey=true;scripts.keyVisible=scripts.keyGlow=false;sounds.push_back(Cue::grab);in.interact=false;
+        } else if(nearPen()) {
+            scripts.takePen();hasPen=true;activate(scripts.crane.found);
+            sounds.push_back(Cue::memento);in.interact=false;
+        } else if(atMagicianTable()) {
+            scripts.placePen();hasPen=false;penPlaced=true;
+            activate(scripts.crane.ready);
+            sounds.push_back(Cue::place);in.interact=false;
         } else if(int i=basin();i>=0) {
             humanFeet=player.feet();humanView=camera;humanView.zoom=1;
             usedBasins.insert(i);
@@ -667,6 +692,14 @@ void Solo::tick(Input input) {
     if(!health) return;
     float beforeTick=elapsed;
     elapsed+=dt;
+    if(scripts.crane.state) {
+        float start=scripts.crane.started;
+        for(auto clip:{&assets.crane,&assets.cargo})for(auto [t,cue]:clip->events) {
+            float when=t*clip->duration();
+            if(when>=beforeTick-start && when<elapsed-start)sounds.push_back(cue);
+        }
+        scripts.advanceCrane(elapsed);
+    }
     // The opening clips start together. Release both gates and publish
     // the route to pathfinding only once every tread has settled.
     for(auto& [name,route]:map.stairs) {

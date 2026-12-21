@@ -107,6 +107,59 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     match.update(1.f/60,{.interact=true});
     check(game.beast,"No Beast on grapple approach");
     walkTo(1118,-5331);walkTo(2264,-5332);
+    // Follow the normal route back through the open gate from the alley basin.
+    auto facePoint=[&](t7::Vec target) {
+        auto eye=game.camera.eye;
+        game.camera.yaw=atan2(target[1]-eye[1],target[0]-eye[0]);
+        game.camera.pitch=atan2(target[2]-eye[2],hypot(target[0]-eye[0],target[1]-eye[1]));
+    };
+    walkTo(2600,-5405);walkTo(2750,-5410);
+    auto& crane=game.scripts.crane;
+    facePoint(game.map.boxes.at(7).light);
+    check(game.shockTarget()==7 && !crane.state,"No crane target");
+    draw("crane-switch");
+    match.update(1.f/60,{.fire=true});
+    check(crane.state && crane.wake>game.elapsed && !crane.visible,"No crane wait");
+    walkTo(2600,-5405);walkTo(2460,-5390);
+    facePoint({2745,-5140,322});
+    draw("crane-moving");
+    match.pause();auto when=game.elapsed;
+    for(int i=0;i<120;i++)match.update(1.f/60,{});
+    check(game.elapsed==when && !crane.visible,"Paused crane advanced");match.start();
+    while(game.elapsed-crane.started<8.1f && game.health)match.update(1.f/60,{});
+    facePoint({2575,-5232,263});draw("crane-release");
+    while(game.elapsed-crane.started<9.18f && game.health)match.update(1.f/60,{});
+    facePoint(game.map.penDrop.pos);draw("crane-impact");
+    check(!crane.visible,"Premature pen drop");
+    for(int i=0;i<28;i++)match.update(1.f/60,{});
+    check(crane.visible && crane.usable && !game.nearPen(),"Missing memento or Beast pickup");
+    for(auto cue:{t7::Cue::craneMove,t7::Cue::craneCreak,t7::Cue::craneRelease,t7::Cue::craneReturn,t7::Cue::crateImpact})
+        check(count(game.sounds.begin(),game.sounds.end(),cue)==1,"Incorrect crane sound event");
+    walkTo(2530,-5260);facePoint(game.map.penDrop.pos);
+    check(!game.nearPen() && game.beast,"Beast could take the pen");
+    match.update(1.f/60,{.interact=true});
+    check(!game.beast && game.player.feet()==human,"Failed to return after crane release");
+    walkTo(1118,-5331);walkTo(2264,-5332);walkTo(2530,-5260);
+    facePoint(game.map.penDrop.pos);
+    draw("pen");
+    check(game.nearPen(),"Cannot pick up the pen");
+    match.update(1.f/60,{.interact=true});
+    check(game.hasPen && !game.nearPen() && game.flags.contains("memento_magician_found"),"Pen inventory failed");
+    draw("pen-taken");
+    cout<<"PASS Junction crane, pause, release, impact, human Fountain Pen pickup"<<endl;
+    game.selectDistrict(1);match.start();
+    check(!game.hasPen && !crane.state && !crane.visible && !game.flags.contains("memento_magician_found"),
+          "Crane survived restart");
+    walkTo(2303,-5331);walkTo(1118,-5331);
+    approachQuest(nearest,false);
+    human=game.player.feet();
+    match.update(1.f/60,{.interact=true});
+    walkTo(1118,-5331);walkTo(2264,-5332);
+    // Power both mechanisms on one charge. The crane must finish even
+    // when we leave Junction during its wait.
+    walkTo(2600,-5405);walkTo(2750,-5410);facePoint(game.map.boxes.at(7).light);
+    match.update(1.f/60,{.fire=true});
+    walkTo(2600,-5405);walkTo(2264,-5332);
     check(game.hookTarget()<0,"Grapple locked when facing away");
     auto faceHook=[&] {
         auto p=game.camera.eye,d=game.map.hooks.at(8).pos;
@@ -164,6 +217,23 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     check(game.player.feet()[2]>250,"Failed to climb Starting Alley stairs");
     draw("stairs-landing");
     cout<<"PASS balcony through magician room, Beast shock and human stair climb"<<endl;
+    check(crane.visible,"Crane did not finish outside Junction");
+    walkTo(762,-5276);walkTo(890,-5276);walkTo(1118,-5331);
+    walkTo(2264,-5332);walkTo(2530,-5260);facePoint(game.map.penDrop.pos);
+    match.update(1.f/60,{.interact=true});
+    check(game.hasPen,"No pen after stair unlock");
+    walkTo(2264,-5332);walkTo(1118,-5331);walkTo(890,-5276);walkTo(762,-5276);walkTo(442,-5276);
+    walkTo(407,-5370);walkTo(407,-5585);walkTo(585,-5585);walkTo(610,-5520);
+    walkTo(898,-5520);walkTo(898,-5670);walkTo(1280,-5670);walkTo(1310,-5830);
+    walkTo(1550,-5800);walkTo(1550,-5875);facePoint(game.map.ritualTrigger);
+    check(game.atMagicianTable(),"Magician's pedestal unreachable");
+    draw("table");
+    match.update(1.f/60,{.interact=true});
+    check(game.penPlaced && !game.hasPen && !game.atMagicianTable() &&
+          game.flags.contains("ritual_magician_ready") && !game.flags.contains("ritual_magician_complete"),
+          "Magician placement failed");
+    draw("table-pen");
+    cout<<"PASS carry Fountain Pen upstairs, place it and signal ritual readiness"<<endl;
     game.selectDistrict(0);match.start();
     game.camera.yaw=3.14159265f;
     draw("stairs-closed");

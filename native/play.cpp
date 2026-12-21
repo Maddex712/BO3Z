@@ -127,7 +127,8 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
                      jint(events),g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district,
                      g.pickupMessage>0?g.pickupId:0,int(ceil(g.doublePoints)),int(ceil(g.instaKill)),
                      g.beast?max(1,int(ceil(g.scripts.mana*Solo::beastTime))):0,
-                     g.shockTarget()>=0?4:g.hookTarget()>=0?3:g.nearKey()?2:g.basin()>=0?1:0,g.scripts.beastCharges,g.hasKey,
+                     g.shockTarget()>=0?4:g.hookTarget()>=0?3:g.nearKey()?2:g.nearPen()?5:
+                     g.atMagicianTable()?6:g.basin()>=0?1:0,g.scripts.beastCharges,int(g.hasKey)|(int(g.hasPen)<<1),
                      jint(events>>32),g.pulling,int(g.camera.eye[2]),
                      a.playing?int(g.transformerVolume()*100):0,int(t7::Cue::machineLoop)};
         env->SetIntArrayRegion(state,0,std::size(data),data);

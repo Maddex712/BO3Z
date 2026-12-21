@@ -2,7 +2,7 @@
 
 Play solo Zombies with a native C++ runtime for Android ARM64 and Linux. BO3Z uses the map, models, animations and sounds from your own Steam installation of *Call of Duty: Black Ops III*. It runs offline and targets the AYN Thor.
 
-**This is a playable prototype.** Survive waves, earn points, buy the RK5, open gates and collect power-ups. Become the Beast to reach the Summoning Key, grapple onto the Junction balcony, power Quick Revive and open five mechanical staircases.
+**This is a playable prototype.** Survive waves, earn points, buy the RK5, open gates and collect power-ups. Become the Beast to reach the Summoning Key, grapple onto the Junction balcony, power Quick Revive and open five mechanical staircases. You can also drop the Fountain Pen from the Junction crane and carry it to the magician’s table.
 
 The full quest, rituals, the Mystery Box, special enemies and most perks are missing. Other electrical boxes respond to shocks, but their connected devices are unfinished. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
 
@@ -45,6 +45,8 @@ Click or press **Enter** to start. The desktop viewer also accepts a prepared `B
 **Junction grapple** — Cross the open gate as the Beast, turn back toward the alley and look up at the gargoyle beside the fire escape. Press **LT** or **right click** when the hook appears. If the pull cannot clear the railing, back away and try again.
 
 **Magician’s stairs** — From the balcony, climb both flights of the fire escape. Go through the magician’s room and follow the upper passage back toward Starting Alley. Shock the yellow box at the foot of the far steps. Return to your body, turn toward the back of the alley and wait for the metal steps to rise before climbing.
+
+**Fountain Pen** — As the Beast, cross into Junction and follow the right side of the street. Shock the yellow box at the crane base. The crane keeps moving if you leave, so you can turn back and grapple to the balcony on the same charge. As a human, look down at the open pen case in the broken crate beside the railing. Press **X** or **E** to take it. Climb the stairs from Starting Alley, face the candlelit table in the magician’s room and interact again to place it. The quest currently stops at the table.
 
 **Practice** — Before starting, choose Junction, Canals, Waterfront, Footlight or Subway to play with gates open. Choose Starting Alley for normal gate prices.
 

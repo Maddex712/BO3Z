@@ -305,10 +305,33 @@ int main(int argc,char** argv) try {
                        script.shockBox(i,3,weapon,1) || box.activated!=2 || w.program.switches[i].light)
                         throw runtime_error("Transformer script state mismatch");
                 }
+                auto& c=script.crane;
+                if(c.signal!="power_on20" || c.state!=1 || c.started!=2 || c.wake!=11.5f ||
+                   script.advanceCrane(11.49f) || c.visible || !script.advanceCrane(11.5f) ||
+                   !c.visible || !c.usable || c.glow!=3 || script.advanceCrane(20))
+                    throw runtime_error("Incorrect crane schedule");
+                script.takePen();
+                if(c.visible || c.usable || c.glow || c.found!="memento_magician_found")
+                    throw runtime_error("Invalid pen inventory");
+                script.placePen();
+                if(c.ritualState!=1 || c.questState!=2 || c.ready!="ritual_magician_ready" || w.program.crane.state)
+                    throw runtime_error("Invalid magician quest fields");
+                if(assets.cargo.frames.size()!=356 || assets.crane.frames.size()!=561 ||
+                   assets.cargoVisibility.size()!=11 || assets.cargoVisibility[8].first<.75f ||
+                   assets.cargoVisibility[8].first!=assets.cargoVisibility[9].second)
+                    throw runtime_error("Missing crate break animation");
+                auto& delta=assets.cargo.frames.back().at(0).translation;
+                float angle=2*atan2(w.craneRig.bind.at(2).rotation[2],w.craneRig.bind.at(2).rotation[3]);
+                auto& p=w.crateStart.pos;
+                auto& q=w.crateEnd.pos;
+                if(hypot(p[0]+cos(angle)*delta[0]-sin(angle)*delta[1]-q[0],
+                         p[1]+sin(angle)*delta[0]+cos(angle)*delta[1]-q[1])>4 ||
+                   abs(p[2]+delta[2]-q[2])>.1f)
+                    throw runtime_error("Crate missed its landing");
             }
             for(size_t i=0;i<w.hooks.size();i++)if(abs(w.program.hookReady[i]-float(i)*.05f)>.0001f)
                 throw runtime_error("Grapple script timing changed");
-            for(auto mesh:{&w.staircase,&w.stairClip,&w.grill}) {
+            for(auto mesh:{&w.staircase,&w.stairClip,&w.grill,&w.crane,&w.cargo,&w.pen}) {
                 geometry.add(mesh->vertices);geometry.add(mesh->indices);
                 for(int i:mesh->images)geometry.add(catalog.image(i).rgba);
             }
@@ -332,7 +355,7 @@ int main(int argc,char** argv) try {
             for(auto clip:{&assets.walk,&assets.alternate,&assets.attack,&assets.death,&assets.idle,&assets.fire,&assets.reload,
                            &assets.burstIdle,&assets.burstFire,&assets.burstReload,&assets.burstEmpty,&assets.melee,
                            &assets.beastIdle[0],&assets.beastIdle[1],&assets.beastStrike[0],&assets.beastRaise[0],
-                           &assets.beastRun[0],&assets.beastShock,&assets.keyIdle,
+                           &assets.beastRun[0],&assets.beastShock,&assets.keyIdle,&assets.crane,&assets.cargo,
                            &assets.grappleOut,&assets.grapplePull,&assets.grappleIn,&assets.boxStart,&assets.boxIdle}) {
                 if(clip->frames.size()<2 || !(clip->fps>0)) throw runtime_error("Missing XAnim frames");
                 poses+=clip->frames.size();

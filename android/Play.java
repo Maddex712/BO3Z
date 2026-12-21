@@ -343,7 +343,8 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             if(v[18]>0)line(c,"INSTA-KILL    "+v[18],w/2,h-38,22,gold);
             if(v[10]<0)line(c,"QUICK REVIVE",164,h-128,19,0xff83dcff);
             line(c,""+v[2],173,h-55,36,gold);
-            if(v[22]!=0)line(c,"SUMMONING KEY",184,h-153,18,gold);
+            if((v[22]&1)!=0)line(c,"SUMMONING KEY",184,h-153,18,gold);
+            if((v[22]&2)!=0)line(c,"FOUNTAIN PEN",184,h-178,18,gold);
             if(v[19]>0) {
                 line(c,"BEAST    "+v[19],w-125,h-76,29,0xffe2b7ff);
                 line(c,"X   RETURN",w-125,h-33,20,white);
@@ -354,6 +355,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             }
             if(v[3]<100)line(c,""+v[3]+" HP",173,h-28,22,0xffff6a52);
             String message=v[10]>0?"REVIVING   "+v[10]:
+                    v[20]==6?"X   PLACE FOUNTAIN PEN":v[20]==5?"X   TAKE FOUNTAIN PEN":
                     v[20]==4?"RT   SHOCK":v[20]==3?"LT   GRAPPLE":
                     v[20]==2?(v[19]>0?"B   SMASH CRATE":"X   TAKE SUMMONING KEY"):
                     v[20]==1?"X   BECOME THE BEAST   /   "+v[21]:v[19]>0?"":v[8]==-1?"QUICK REVIVE NEEDS POWER":

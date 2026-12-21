@@ -40,7 +40,7 @@ struct Model {
 };
 using Quat=std::array<float,4>;
 struct PoseJoint { Quat rotation; Vec translation; };
-using Pose = std::array<PoseJoint,126>;
+using Pose = std::vector<PoseJoint>;
 struct Joint {
     std::string name;
     unsigned parent;
@@ -81,6 +81,12 @@ struct World {
     Model staircase,stairClip,grill;
     std::array<Material,12> stairMaterials;
     struct Placement {Vec pos{};float yaw=0;};
+    Placement craneBase,crateStart,crateEnd,penDrop,penTable,ritualTable;
+    Vec ritualTrigger{};
+    Model crane,cargo,pen;
+    ViewModel craneRig,cargoRig;
+    std::array<Material,10> craneMaterials;
+    std::array<Material,11> cargoMaterials;
     struct Stair {
         std::string flag;
         Placement base;

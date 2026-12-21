@@ -74,6 +74,18 @@ struct MapProgram {
     bool keyVisible=false,keyGlow=false;
     std::string keyAnimation;
     void revealKey();
+    struct Crane {
+        std::string signal,found,item,pickupSound,ready;
+        int ritualState=0,questState=0;
+        size_t pc=0;
+        float started=-1,wake=-1;
+        int state=0,glow=0;
+        bool positioned=false,oriented=false,visible=false,usable=false;
+    } crane;
+    std::shared_ptr<const Bytes> craftCode;
+    bool advanceCrane(float time);
+    void takePen();
+    void placePen();
     int beastCharges=0;
     float mana=0;
     bool manaEmpty=false;

@@ -57,7 +57,8 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
                 string name,size_t start,size_t delta,const Pose* rest=nullptr) {
     bool burst=rig.size()==125,beast=rest && (rig.size()==107 || rig.size()==75);
     bool box=rest && rig.size()==3;
-    bool stair=rest && (rig.size()==73 || rig.size()==104);
+    bool cargo=rest && rig.size()==273,crane=rest && rig.size()==31;
+    bool stair=rest && (rig.size()==73 || rig.size()==104 || cargo || crane);
     bool key=rest && (rig.size()==41 || box || stair);
     check((key || beast || rig.size()==(rest?(burst?125:126):105)) && start>=240 && start+name.size()<b.size() && string_view((char*)b.data()+start,name.size())==name,
           "Unsupported animation revision");
@@ -67,12 +68,12 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     auto last=u16(start-216);
     int channels=n[9];
     int expected=stair?int(rig.size())-1:key?(box?2:1):rest?(burst?117:121):108;
-    check(n[1]==0 && n[3]==(rig.size()==104?1:0) &&
-          (beast?(channels>=75 && channels<=194):channels==expected) && n[0]+n[2]+n[3]+n[4]==channels &&
-          n[5]+n[6]+n[7]+n[8]==channels && last && last<512,"Unsupported XAnim tracks");
+    check(n[1]==(crane?2:0) && n[3]==(crane?4:rig.size()==104?1:0) &&
+          (beast?(channels>=75 && channels<=194):channels==expected) && n[0]+n[1]+n[2]+n[3]+n[4]==channels &&
+          n[5]+n[6]+n[7]+n[8]==channels && last && last<=560,"Unsupported XAnim tracks");
     size_t ids=start+name.size()+1;
     vector<int> mapped(channels,-1);
-    array<bool,126> hasTrack{};
+    vector<bool> hasTrack(rig.size());
     for(int i=0;i<channels;i++) {
         auto& label=names.at(u32(ids+i*4));
         for(size_t j=0;j<rig.size();++j) if(rig[j].name==label) {
@@ -84,7 +85,7 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     size_t words=floats+4*u32(start-224),small=words+2*u32(start-176);
     const auto endKeys=counts,endCounts=floats,endFloats=words,endWords=small,endSmall=small+u32(start-240);
     check(endSmall<=b.size(),"Bad XAnim stream");
-    Pose bind{};
+    Pose bind(rig.size());
     for(size_t i=0;i<rig.size();i++)bind[i]={rig[i].rotation,rig[i].offset};
     Clip clip{read<float>(b,start-168),vector<Pose>(last+1,bind),{}};
     if(rest) {
@@ -95,7 +96,10 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
             {"fly_triton_mag_in",Cue::burstLoad},{"fly_triton_slide_back",Cue::slideBack},
             {"fly_triton_slide_forward",Cue::slideForward},
             {"amb_zod_stairs_gate_latch",Cue::stairLatch},{"amb_zod_stairs_gate_left",Cue::stairLeft},
-            {"amb_zod_stairs_gate_right",Cue::stairRight},{"amb_zod_stairs_open",Cue::step0}
+            {"amb_zod_stairs_gate_right",Cue::stairRight},{"amb_zod_stairs_open",Cue::step0},
+            {"zmb_crane_move_1",Cue::craneMove},{"zmb_crane_move_2",Cue::craneReturn},
+            {"zmb_crane_arm_creak",Cue::craneCreak},{"zmb_crane_arm_release",Cue::craneRelease},
+            {"zmb_crane_box_smash",Cue::crateImpact}
         };
         for(unsigned i=0;i<b.at(start-48);i++) {
             size_t event=ids+4*channels+16*i;
@@ -109,15 +113,46 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
             clip.events.emplace_back(t,cue);
         }
     }
-    if(rest) {
-        bind=*rest;
-        for(size_t i=0;i<rig.size();++i)bind[i].rotation=unit(bind[i].rotation);
-    } else global(bind,rig);
     auto quat=[&](size_t off){
         Quat q;
         for(int k=0;k<4;k++)q[k]=halfFloat(u16(off+k*2));
         return unit(q);
     };
+    if(cargo) {
+        // XAnim delta part. The crate travels in the crane link's local
+        // space, independently of the bone tracks that break it apart.
+        size_t root=ids+4*channels+16*b.at(start-48);
+        size_t rotations=root+64+8*(1+u16(root+24));
+        check(last==355 && rotations+16+10*(1+u16(rotations))==keys,"Bad crate trajectory");
+        auto base=read<Vec>(b,root+32),scale=read<Vec>(b,root+44);
+        for(bool angle:{false,true}) {
+            size_t header=angle?rotations:root+24;
+            unsigned count=1+u16(header);
+            size_t times=header+(angle?16:40),values=times+count*2;
+            auto frame=[&](int k){return u16(times+2*k);};
+            check(count>1 && !frame(0) && frame(count-1)==last,"Bad crate delta keys");
+            unsigned k=0;
+            for(unsigned f=0;f<=last;++f) {
+                while(k+2<count && frame(k+1)<f)++k;
+                float a=frame(k),z=frame(k+1);
+                check(a<=f && z>=f && a<z,"Unordered crate keys");
+                float t=(f-a)/(z-a);
+                auto& joint=clip.frames[f][0];
+                if(angle) {
+                    auto q=quat(values+8*k),r=quat(values+8*k+8);
+                    for(int j=0;j<4;j++)joint.rotation[j]=q[j]*(1-t)+r[j]*t;
+                } else for(int j=0;j<3;j++) {
+                    auto p=values+6*k+2*j;
+                    joint.translation[j]=base[j]+scale[j]*(u16(p)*(1-t)+u16(p+6)*t);
+                }
+            }
+        }
+    }
+    if(rest) {
+        check(rest->size()==rig.size(),"Invalid bind pose");
+        bind=*rest;
+        for(size_t i=0;i<rig.size();++i)bind[i].rotation=unit(bind[i].rotation);
+    } else global(bind,rig);
     auto interpolate=[&](auto evaluate) {
         unsigned count=u16(counts)+1;counts+=2;
         // Long clips interleave 16-bit frame numbers with the key
@@ -139,17 +174,22 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     for(int i=0;i<channels;++i) {
         int j=mapped[i];
         if(i<n[0]) continue;
-        if(i<n[0]+n[2]) {
+        if(i<n[0]+n[1]+n[2]) {
+            bool axial=i<n[0]+n[1];
+            auto rotation=[&](unsigned k) {
+                if(!axial)return quat(words+k*8);
+                return unit({0,0,halfFloat(u16(words+k*4)),halfFloat(u16(words+k*4+2))});
+            };
             unsigned count=interpolate([&](Pose& pose,unsigned k,float t){
                 if(j<0)return;
-                auto a=quat(words+k*8),z=quat(words+k*8+8);
+                auto a=rotation(k),z=rotation(k+1);
                 float dot=0;
                 for(int c=0;c<4;c++)dot+=a[c]*z[c];
                 for(int c=0;c<4;c++)a[c]=a[c]*(1-t)+z[c]*(dot<0?-t:t);
                 pose[j].rotation=unit(a);
             });
-            words+=count*8;
-        } else if(i<n[0]+n[2]+n[3]) {
+            words+=count*(axial?4:8);
+        } else if(i<n[0]+n[1]+n[2]+n[3]) {
             Quat q=unit({0,0,halfFloat(u16(counts)),halfFloat(u16(counts+2))});
             counts+=4;
             if(j>=0)for(auto& pose:clip.frames)pose[j].rotation=q;
@@ -159,7 +199,10 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
         }
     }
     for(int i=0;i<channels;i++) {
-        int index=b.at(keys++);check(index<channels,"Invalid translation bone");
+        int index;
+        if(channels>255){index=u16(counts);counts+=2;}
+        else index=b.at(keys++);
+        check(index<channels,"Invalid translation bone");
         int j=mapped[index];
         if(i<n[5]+n[6]) {
             auto base=read<Vec>(b,floats),scale=read<Vec>(b,floats+12);floats+=24;
@@ -191,7 +234,7 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
             auto offset=rotate(t.rotation,bind[j].translation);
             // The reload clip moves spent cases and hidden bullets far outside the view.
             float limit=rest && (rig[j].name.starts_with("tag_spent") ||
-                                 rig[j].name=="tag_bullets_animate")?10000.f:500.f;
+                                 rig[j].name=="tag_bullets_animate")?10000.f:(cargo || crane)?1200.f:500.f;
             for(int k=0;k<3;k++) {
                 t.translation[k]-=offset[k];
                 if(!isfinite(t.translation[k]) || abs(t.translation[k])>=limit)
@@ -310,6 +353,45 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
             grapplePull=clip("grapple_pull",0x545644c);
             grappleIn=clip("grapple_in",0x545f933);
         }
+    }
+    auto& arm=world.craneRig;
+    auto& crate=world.cargoRig;
+    crane=decodeClip(arm.rig,world.boxRig.tracks,arm.names,"p7_fxanim_zm_zod_crane_crate_anim",
+                     0x83f41ae - 0x834f000,36,&arm.bind);
+    cargo=decodeClip(crate.rig,world.boxRig.tracks,crate.names,"p7_fxanim_zm_zod_crate_breakable_03_junction_anim",
+                     0x84060b8-0x834f000,2240,&crate.bind);
+    check(crane.events.size()==4 && cargo.events.size()==1,"Missing crane events");
+    // Each cargo surface belongs to a single visibility group. Resolve
+    // the hide/show notes once, including the children of each joint.
+    auto& tracks=world.boxRig.tracks;
+    size_t clipName=0x84060b8-0x834f000;
+    size_t notes=clipName+50+4*read<uint16_t>(tracks,clipName-182);
+    vector<pair<float,float>> visible(crate.rig.size(),{0,2});
+    for(unsigned i=0;i<tracks.at(clipName-48);i++) {
+        size_t p=notes+16*i;
+        auto& action=crate.names.at(read<unsigned>(tracks,p));
+        if(action!="hide bone" && action!="show offhand")continue;
+        auto& joint=crate.names.at(read<unsigned>(tracks,p+8));
+        auto t=read<float>(tracks,p+4);
+        for(size_t j=0;j<crate.rig.size();j++)if(crate.rig[j].name==joint) {
+            if(action=="hide bone")visible[j].second=t;
+            else visible[j]={t,2};
+        }
+    }
+    for(size_t i=1;i<visible.size();i++) {
+        auto parent=visible[crate.rig[i].parent];
+        visible[i].first=max(visible[i].first,parent.first);
+        visible[i].second=min(visible[i].second,parent.second);
+    }
+    size_t start=0;
+    for(auto count:world.cargo.counts) {
+        auto interval=visible.at(world.cargo.skin.at(world.cargo.indices.at(start)).joints[0]);
+        for(unsigned j=0;j<count;j++) {
+            auto& skin=world.cargo.skin.at(world.cargo.indices.at(start++));
+            for(int k=0;k<4;k++)if(skin.weights[k])
+                check(interval==visible.at(skin.joints[k]),"Ambiguous crate visibility");
+        }
+        cargoVisibility.push_back(interval);
     }
     auto& stair=world.stairRig;
     auto& gate=world.grillRig;
@@ -439,6 +521,13 @@ vector<Sample> samples(int fd,int levelFd) {
     add(885,"gate_left.");
     add(886,"gate_right.");
     for(int i=0;i<6;i++)add(887+i,"stair_open_0"+to_string(i)+".");
+    add(689,"crane_move_1.");
+    add(687,"crane_arm_sway.");
+    add(686,"crane_arm_open.");
+    add(690,"crane_move_2.");
+    add(688,"crane_box_impact.");
+    add(789,"relic_pickup.");
+    add(804,"ritual_piece_place.");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

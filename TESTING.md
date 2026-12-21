@@ -104,6 +104,8 @@ The desktop test uses a surfaceless GLES context and reads pixels back from Mesa
 
 Use an x86_64 Android emulator with OpenGL ES 3 and a prepared game folder in Documents. Check that the folder choice persists on relaunch and that the map opens without missing assets. Inspect the `BO3Z` log for sound loading errors.
 
-Try the [Quick Revive, Summoning Key, Junction grapple and magician’s stairs routes](README.md#first-match). Before powering the alley box, check that the machine refuses a purchase without deducting points. After the shock, verify that the dial moves and the hum fades as you leave. Match log entries 23–27 (zero-based) show the high sound bits, grapple index (−1 when inactive), eye height, transformer volume and loop cue. Check that pausing freezes movement and Beast time. After returning to the basin, confirm the original body position and ammo count.
+Try the [first match routes](README.md#first-match). Before powering the alley box, check that the machine refuses a purchase without deducting points. After the shock, verify that the dial moves and the hum fades as you leave. Match log entries 23–27 (zero-based) show the high sound bits, grapple index (−1 when inactive), eye height, transformer volume and loop cue. Check that pausing freezes movement and Beast time. After returning to the basin, confirm the original body position and ammo count.
+
+For the Junction crane, pause during the swing and resume. Verify that the case appears after impact and only a human can take it. Android state entry 20 reports 5 for pickup and 6 for placement. Entry 22 contains the Summoning Key in bit 0 and the Fountain Pen in bit 1. Placing the pen should clear only bit 1. A fresh match should reset the crane and both inventory bits.
 
 Keep Steam files, extracted data, captures, build outputs, signing keys and personal paths out of the repository.

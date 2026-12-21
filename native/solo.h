@@ -45,6 +45,9 @@ struct Solo {
     float transformerVolume() const;
     int basin() const;
     bool nearKey() const;
+    bool nearPen() const;
+    bool atMagicianTable() const;
+    bool hasPen=false,penPlaced=false;
     bool beast=false,crateBroken=false,hasKey=false;
     float transformed=0,shock=0;
     int hookTarget() const;
