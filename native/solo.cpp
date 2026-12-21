@@ -268,7 +268,7 @@ void Solo::reset() {
     cooldown=healDelay=invincible=accumulator=0;
     pending={};lethal=headshot=false;
     recovery=0;revivesUsed=0;quickRevive=false;
-    beast=crateBroken=hasKey=hasPen=penPlaced=hasWorm=false;
+    beast=crateBroken=hasKey=hasPen=penPlaced=hasWorm=hasBadge=false;
     defenseBag.clear();
     pulling=-1;aimHeld=false;pullTime=travelTime=0;
     usedBasins.clear();transformed=shock=0;manaTicks=0;
@@ -331,6 +331,22 @@ bool Solo::nearPen() const {
     auto v=delta(map.penDrop.pos,camera.eye);
     float d=sqrt(dot(v,v));
     if(d<1 || d>96 || blocked(player.feet(),map.penDrop.pos))return false;
+    for(float& f:v)f/=d;
+    float y=camera.yaw,p=camera.pitch;
+    return dot(v,{cos(y)*cos(p),sin(y)*cos(p),sin(p)})>.70f && player.trace(camera.eye,v,d)>d-8;
+}
+bool Solo::nearBadge() const {
+    if(recovery || hasBadge)return false;
+    auto target=map.badgeDrop.pos;
+    if(beast) {
+        auto& grate=scripts.grate;
+        if(scripts.badge.started>=0 || grate.started<0 || elapsed<grate.started+grate.duration)return false;
+        target=map.badgeTrigger;
+        target[0]-=map.badgeHalf[0]; // Face exposed by the grate.
+    } else if(!scripts.badge.visible || !scripts.badge.usable)return false;
+    auto v=delta(target,camera.eye);
+    float d=sqrt(dot(v,v));
+    if(d<1 || d>(beast?112:96) || blocked(player.feet(),target))return false;
     for(float& f:v)f/=d;
     float y=camera.yaw,p=camera.pitch;
     return dot(v,{cos(y)*cos(p),sin(y)*cos(p),sin(p)})>.70f && player.trace(camera.eye,v,d)>d-8;
@@ -479,6 +495,9 @@ bool Solo::beastInput(Input& in) {
     if(!beast && in.interact) {
         if(nearKey()) {
             hasKey=true;scripts.keyVisible=scripts.keyGlow=false;sounds.push_back(Cue::grab);in.interact=false;
+        } else if(nearBadge()) {
+            scripts.takeBadge(elapsed);hasBadge=true;activate(scripts.badge.found);
+            sounds.push_back(Cue::memento);in.interact=false;
         } else if(nearPen()) {
             scripts.takePen(elapsed);hasPen=true;activate(scripts.crane.found);
             sounds.push_back(Cue::memento);in.interact=false;
@@ -526,6 +545,8 @@ bool Solo::beastInput(Input& in) {
         knife=.8f;cooldown=.8f;sounds.push_back(Cue::lunge);
         if(nearKey()) {
             scripts.revealKey();crateBroken=true;player.breakCrate(true);sounds.push_back(Cue::smash);
+        } else if(nearBadge()) {
+            scripts.breakBadgeCrate(elapsed);
         } else fight(true);
     } else if(!cooldown && in.fire) {
         int target=shockTarget();
@@ -644,14 +665,14 @@ void Solo::updatePickups() {
         collect(drop.type);return true;
     });
 }
-void Solo::updateAmbush(float previous) {
-    auto& a=scripts.ambush;
+void Solo::updateAmbush(float previous,const MapProgram::Ambush& a,
+                        const vector<World::Placement>& points) {
     if(a.start<0 || previous>a.start+a.close)return;
     auto crosses=[&](float t){return previous<a.start+t && elapsed>=a.start+t;};
     if(crosses(a.open))sounds.push_back(Cue::portalStart);
     if(crosses(a.close))sounds.push_back(Cue::portalEnd);
     for(auto [time,index]:a.spawns)if(crosses(time)) {
-        spawnKeeper(map.keeperSpawns.at(index),index,false);
+        spawnKeeper(points.at(index),index,false);
     }
 }
 void Solo::spawnKeeper(World::Placement portal,int index,bool defender) {
@@ -800,7 +821,15 @@ void Solo::tick(Input input) {
     if(!health) return;
     float beforeTick=elapsed;
     elapsed+=dt;
-    updateAmbush(beforeTick);
+    updateAmbush(beforeTick,scripts.ambush,map.keeperSpawns);
+    updateAmbush(beforeTick,scripts.badgeAmbush,map.badgeSpawns);
+    if(scripts.badge.started>=0 && beforeTick<=scripts.badge.started+assets.canalBreak.duration()) {
+        for(auto [t,cue]:assets.canalBreak.events) {
+            float when=scripts.badge.started+t*assets.canalBreak.duration();
+            if(when>=beforeTick && when<elapsed)sounds.push_back(cue);
+        }
+        scripts.advanceBadge(elapsed);
+    }
     updateRitual(beforeTick);
     player.moveGrate(scripts.grate.offset(elapsed));
     if(scripts.crane.state) {

@@ -48,6 +48,8 @@ struct Solo {
     int basin() const;
     bool nearKey() const;
     bool nearPen() const;
+    bool nearBadge() const;
+    bool hasBadge=false;
     bool atMagicianTable() const;
     bool hasPen=false,penPlaced=false,hasWorm=false;
     bool inRitualRoom() const;
@@ -127,7 +129,8 @@ private:
     int nearest(Vec p) const;
     void tick(Input input);
     void fight(bool slash);
-    void updateAmbush(float previous);
+    void updateAmbush(float previous,const MapProgram::Ambush& ambush,
+                      const std::vector<World::Placement>& points);
     std::vector<int> defenseBag;
     void spawnKeeper(World::Placement portal,int index,bool defender);
     void updateRitual(float previous);

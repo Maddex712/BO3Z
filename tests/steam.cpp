@@ -310,6 +310,19 @@ int main(int argc,char** argv) try {
                    grate.offset(1)!=0 || grate.offset(2.5f)!=-32 || grate.offset(4)!=-64 ||
                    w.program.grate.offset(4)!=0 || !w.canalTransform)
                     throw runtime_error("Incorrect Canals grate motion");
+                auto& badge=script.badge;
+                if(script.breakBadgeCrate(2.9f) || !script.breakBadgeCrate(3) ||
+                   script.breakBadgeCrate(3.1f) || script.advanceBadge(3.09f) ||
+                   badge.visible || !script.advanceBadge(3.11f) || !badge.visible || !badge.usable ||
+                   script.advanceBadge(4) || w.program.badge.started>=0)
+                    throw runtime_error("Incorrect detective drop schedule");
+                script.takeBadge(4);
+                auto& guards=script.badgeAmbush;
+                if(badge.visible || badge.usable || guards.mask!=2 || guards.start!=4 || guards.spawns.size()!=2 ||
+                   guards.pc || abs(guards.close-5.85f)>.001f || script.ambush.start>=0 ||
+                   assets.canalBreak.frames.size()!=211 || assets.canalBreak.events.size()!=1 ||
+                   assets.canalBreak.events.front().second!=t7::Cue::bigBreak)
+                    throw runtime_error("Incorrect detective ambush");
                 auto& c=script.crane;
                 if(c.signal!="power_on20" || c.state!=1 || c.started!=2 || c.wake!=11.5f ||
                    script.advanceCrane(11.49f) || c.visible || !script.advanceCrane(11.5f) ||
@@ -383,6 +396,16 @@ int main(int argc,char** argv) try {
                    assets.cargoVisibility.size()!=11 || assets.cargoVisibility[8].first<.75f ||
                    assets.cargoVisibility[8].first!=assets.cargoVisibility[9].second)
                     throw runtime_error("Missing crate break animation");
+                if(assets.canalVisibility.size()!=11 || abs(assets.canalVisibility[8].first*210-3)>.01f ||
+                   assets.canalVisibility[8].first!=assets.canalVisibility[9].second)
+                    throw runtime_error("Canals crate visibility timing");
+                // The back boards stay vertical in the final Canals model.
+                // Recompose the joint orientation with its rotated storage pose.
+                auto& board=assets.canalBreak.frames.back().at(17).rotation;
+                auto& stored=w.cargoRig.bind.at(17).rotation;
+                float qdot=board[3]*stored[3];
+                for(int i=0;i<3;i++)qdot-=board[i]*stored[i];
+                if(abs(abs(qdot)-1)>.001f)throw runtime_error("Rotated Canals debris");
                 auto& delta=assets.cargo.frames.back().at(0).translation;
                 float angle=2*atan2(w.craneRig.bind.at(2).rotation[2],w.craneRig.bind.at(2).rotation[3]);
                 auto& p=w.crateStart.pos;
@@ -395,7 +418,7 @@ int main(int argc,char** argv) try {
             for(size_t i=0;i<w.hooks.size();i++)if(abs(w.program.hookReady[i]-float(i)*.05f)>.0001f)
                 throw runtime_error("Grapple script timing changed");
             geometry.add(catalog.image(w.wormGlow).rgba);
-            for(auto mesh:{&w.staircase,&w.stairClip,&w.grill,&w.crane,&w.cargo,&w.pen,&w.ritualKey,&w.victim,&w.relic,&w.circle}) {
+            for(auto mesh:{&w.staircase,&w.stairClip,&w.grill,&w.crane,&w.cargo,&w.pen,&w.badge,&w.ritualKey,&w.victim,&w.relic,&w.circle}) {
                 geometry.add(mesh->vertices);geometry.add(mesh->indices);geometry.add(mesh->skin);
                 for(int i:mesh->images)geometry.add(catalog.image(i).rgba);
             }

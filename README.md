@@ -4,7 +4,7 @@ Play solo Zombies with a native C++ runtime for Android ARM64 and Linux. BO3Z us
 
 **This is a playable prototype.** Survive waves, earn points, buy the RK5, open gates and collect power-ups. Become the Beast to reach the Summoning Key, grapple onto the Junction balcony, power Quick Revive and open five mechanical staircases. Defend the magician’s ritual against red Keepers to collect the first Gateworm.
 
-The quest currently ends with the magician’s Gateworm. The other rituals, Pack-a-Punch, the Mystery Box, most perks and some enemies are missing. The lawyer and Gateworm use their original animations, but some ritual effects are missing. Some electrical boxes respond to shocks without powering a device. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
+You can also recover the Detective Badge in Canals. Only the magician’s ritual is playable. Pack-a-Punch, the Mystery Box, most perks and some enemies are missing. The lawyer and Gateworm use their original animations, but some ritual effects are missing. Some electrical boxes respond to shocks without powering a device. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
 
 [Download source](https://github.com/Maddex712/BO3Z/archive/refs/heads/main.zip) · [Build guide](TESTING.md) · [Controls](#controls) · [First match](#first-match)
 
@@ -54,7 +54,7 @@ Click or press **Enter** to start. The desktop viewer also accepts a prepared `B
 
 **Magician’s ritual** — Bring the Summoning Key and place the Fountain Pen on the table. Press **X** or **E** again to begin. Stay in the room for 20 seconds and keep moving to avoid the Keepers. If you leave, return before the countdown expires or restart at the table. Wait for the key to return, then face the table and press **X** or **E** to collect the Gateworm.
 
-**Canals** — Use the upper basin, cross the bridge and take the metal stairs down. Shock the yellow power box at the dead end. Double back past the base of the stairs and follow the bend under the bridge to the open grate. The badge inside the detective’s crate isn’t collectible yet.
+**Canals** — Use the upper basin, cross the bridge and take the metal stairs down. Shock the yellow power box at the dead end. Double back past the base of the stairs and follow the bend under the bridge to the open grate. Face the crate and press **B** or **V** to smash it. Return to human form and retrace your steps from the basin. Press **X** or **E** to take the Detective Badge, then watch both ends of the canal for Keepers.
 
 **Practice** — Before starting, choose Junction, Canals, Waterfront, Footlight or Subway to play with gates open. Choose Starting Alley for normal gate prices.
 

@@ -676,9 +676,39 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     check(game.beast && game.player.grounded() && abs(game.player.feet()[2]-104)<2 &&
           grate.offset(game.elapsed)==-64 && clearance()>25,"Canals opening blocked");
     draw("canals-open");
-    cout<<"PASS Canals basin, stairs, shock, pause and crate in one charge at "<<game.elapsed<<" s"<<endl;
+    check(game.nearBadge(),"Cannot hit the detective crate");
+    match.update(1.f/60,{.melee=true});
+    auto& badge=game.scripts.badge;
+    check(badge.started>0 && !badge.visible,"Incorrect crate damage");
+    match.pause();
+    for(int j=0;j<20;j++)match.update(1.f/60,{});
+    check(!badge.visible,"Badge dropped during pause");
+    match.start();
+    for(int j=0;j<12;j++)match.update(1.f/60,{});
+    draw("canals-smash");
+    check(badge.visible && !game.nearBadge() && !game.hasBadge,"Beast could pick up the badge");
+    check(count(game.sounds.begin(),game.sounds.end(),t7::Cue::bigBreak)==1,"Wrong crate break sound");
+    match.update(1.f/60,{.interact=true});
+    check(!game.beast && game.player.feet()==basinFloor,"Failed to return to Canals basin");
+    walkTo(2140,-1950);walkTo(2200,-2490);walkTo(1910,-2480);walkTo(1910,-2350);
+    walkTo(1675,-2350);walkTo(1580,-2445);walkTo(1480,-2420);
+    walkTo(1280,-2630);walkTo(1210,-2800);walkTo(1320,-2940);walkTo(1360,-3496);
+    walkTo(1410,-3496);face(game.map.badgeDrop.pos);
+    draw("badge");
+    check(game.nearBadge(),"Cannot reach the badge");
+    match.update(1.f/60,{.interact=true});
+    check(game.hasBadge && !badge.visible && !game.nearBadge() && game.flags.contains("memento_detective_found") &&
+          !game.hasPen && !game.scripts.crane.visible,"Bad detective pickup");
+    for(int j=0;j<175;j++)match.update(1.f/60,{});
+    check(count_if(game.enemies.begin(),game.enemies.end(),[](auto& e){return e.keeper && e.health>0;})==2,
+          "Missing Canals Keepers");
+    face(game.map.badgeSpawns.front().pos);
+    draw("badge-taken");
+    cout<<"PASS Canals basin, grate, crate, detective badge and Keepers"<<endl;
     game.selectDistrict(0);match.screen=Screen::playing;
     game.reset();
+    check(!game.hasBadge && game.scripts.badge.started<0 && game.scripts.badgeAmbush.start<0 &&
+          !game.flags.contains("memento_detective_found"),"Canals quest survived restart");
     check(game.scripts.waits.size()==3 && game.scripts.instructions==game.map.program.instructions &&
           game.scripts.districtFields==game.map.program.districtFields,"District script state leaked across matches");
     for(int i=0;i<450;++i)match.update(1.f/60,{});

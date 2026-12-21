@@ -78,6 +78,10 @@ vector<Vec> starts(string_view text,World& world) {
         bool anchor=name=="defend_area_magician";
         bool circle=name=="quest_ritual_magic_circle_on" && value("script_string")=="ritual_magician";
         bool keeper=name=="memento_spawn_point_magician" && note=="spawn_location";
+        bool guard=name=="memento_spawn_point_detective" && note=="spawn_location";
+        bool badge=name=="memento_detective_drop_point";
+        bool cargo=value("scriptbundlename")=="p7_fxanim_zm_zod_crate_breakable_03_canal_bundle";
+        bool smash=name=="memento_detective_drop" && note=="beast_melee_only" && value("model")=="?79";
         if(name=="ritual_zombie_spawner")
             check(value("classname")=="actor_spawner_zm_zod_redkeeper_zombie","Unknown ritual actor");
         bool crate=value("scriptbundlename")=="p7_fxanim_zm_zod_crate_breakable_03_start_bundle";
@@ -88,6 +92,7 @@ vector<Vec> starts(string_view text,World& world) {
         bool candle=fx.starts_with("light/fx_light_candle_");
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
         if(!stair && !box && !hook && !kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
+           !guard && !badge && !cargo && !smash &&
            !keeper && !pen && !table && !useTable && !burst && !defense && !center && !anchor &&
            !circle && name!="initial_spawn_points" && name!="quest_personal_item_canal_door")continue;
         auto p=item.find("\"origin\" \"");
@@ -100,10 +105,12 @@ vector<Vec> starts(string_view text,World& world) {
             world.canalOrigin=v;
         } else if(useTable)world.ritualTrigger=v;
         else if(center)world.defenseCenter=v;
-        else if(pen || table || keeper || defense || anchor || circle) {
+        else if(smash)world.badgeTrigger=v;
+        else if(pen || table || keeper || defense || anchor || circle || guard || badge || cargo) {
             float yaw;
             check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1 && isfinite(yaw),"Invalid ritual orientation");
             auto& dest=circle?world.ritualCircle:defense?world.defenseSpawns.emplace_back():anchor?world.ritualAnchor:
+                       guard?world.badgeSpawns.emplace_back():badge?world.badgeDrop:cargo?world.badgeCrate:
                        keeper?world.keeperSpawns.emplace_back():table?world.ritualTable:
                        name=="memento_magician_drop_point"?world.penDrop:world.penTable;
             dest={v,yaw*.01745329252f};
@@ -803,6 +810,21 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& em
             m.match=Match::variant;
         }
     }
+    // The dirty brick technique lists a stain before the brick color.
+    // The water and moss techniques also have separate detail samplers.
+    for(auto& m:w.materials) {
+        if(m.name=="t7_brick_worn_heavy_grout_dirty_wet") {
+            m.image=images.at("i_t7_brick_worn_red_heavy_grout_c");
+            m.match=Match::slot;
+        } else if(m.name=="t7_water_muddy") {
+            m.image=images.at("i_t7_water_base_c");
+            m.detail=images.at("i_t7_water_sector_n");
+            m.match=Match::slot;
+        } else if(m.name.starts_with("mtl_p7_barrier_block_concrete_long_worn_") &&
+                  m.name.ends_with("_moss") && m.mask>=0) {
+            m.detail=images.at("i_t7_micro_coir_01_c");
+        }
+    }
     // These ritual layers use material names instead of the texture
     // names. In particular the generic dirt slot is not the stone base.
     for(auto& m:w.materials) {
@@ -871,6 +893,7 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& em
         if(d>12000*12000) continue;
         w.nearby++;
         auto tag=placements.get<uint32_t>(p+108);
+        if(tag==5029)continue; // The Canals crate is drawn from its live XAnim.
         if(tag>=5023 && tag<=5025) {
             auto& dest=tag==5023?w.craneBase:tag==5024?w.crateStart:w.crateEnd;
             dest={vec(0),atan2(vec(12)[1],vec(12)[0])};
@@ -1021,6 +1044,10 @@ void beastModels(World& w,const Region& arms,const Region& orb,const Region& gar
     mesh(w.crane,boxes,0x83c3d59,"p7_fxanim_zm_zod_crane_crate_lod0",true);
     mesh(w.cargo,boxes,0x8402feb,"p7_zm_zod_crate_breakable_03_lod0",true);
     mesh(w.pen,pen,0x6c56f5c,"p7_zm_zod_fountain_pen_lod0",false);
+    mesh(w.badge,pen,0x6c42a77,"p7_zm_zod_detective_badge_lod0",false);
+    check(w.badge.counts.size()==2,"Unknown detective badge");
+    w.badge.images={int(images.at("i_mlt_p7_zm_zod_detective_badge_n")),
+                    int(images.at("i_t7_micro_cloth_leather_01_c"))};
     check(w.pen.counts.size()==6 && w.crane.counts.size()==10 && w.cargo.counts.size()==11,"Unknown Junction mesh");
     for(int i=0;i<6;i++)w.pen.images.push_back(images.at(i<3?"i_mtl_p7_zm_zod_fountain_pen_whole_c":
                                                         "i_mtl_p7_zm_zod_fountain_pen_case_whole_c"));
@@ -1049,6 +1076,9 @@ void beastModels(World& w,const Region& arms,const Region& orb,const Region& gar
         "i_t7_micro_wood_rough_03_c","i_mtl_p7_pallet_wood_splinters_c"};
     for(unsigned i=0;i<w.cargoMaterials.size();i++)
         surface(w.cargo,w.cargoMaterials[i],boxImages[i],i==7?0x83fb2a0:i==8 || i==9?0x83fc343:0);
+    // This technique stores the rust tint after the white multiplier.
+    auto rust=boxes.get<Vec>(0x83fb2a0+296);
+    for(int k=0;k<3;k++)w.cargoMaterials[7].secondary[k]=sqrt(rust[k]);
     w.stairRig.names=w.grillRig.names=w.bloodhound.names;
     appendRig(w.stairRig,boxes,0x8366219,"p7_fxanim_zm_zod_mechanical_stairs_mod",73);
     appendRig(w.grillRig,boxes,0x8393b4c,"p7_fxanim_zm_zod_gate_scissor_short_mod",104);
@@ -1236,7 +1266,8 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region power(0x4f5c800,0x4f77800);
     Region gargoyle(0xc79bc00,0xc79ce00),boxes(0x834f000,0x8450000),grill(0x5cc4900,0x5cca000);
     Region hookIcon(0x57d5300,0x57d64d8);
-    Region pen(0x6c56000,0x6c5d000),ritual(0x6c89000,0x6c9a000),ritualClips(0x6e9c000,0x6eaa200);
+    Region pen(0x6c41000,0x6c5d000),ritual(0x6c89000,0x6c9a000),ritualClips(0x6e9c000,0x6eaa200);
+    Region canalClips(0xf1e2000,0xf207200);
     Region lawyer(0x6d84000,0x6d8c000),victimClips(0x6eaa100,0x6f63000),wormClip(0x6f79000,0x6f88000);
     Region circle(0x205000,0x205400);
     Region keeper(0x5e43000,0x5e48000),red(0xf128000,0xf12c000),keeperClips(0xef9e000,0xefb9000);
@@ -1245,7 +1276,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     streamPatch(fd,[&](span<const uint8_t> part){
         for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,
                     &strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes,
-                    &grill,&pen,&keeper,&red,&keeperClips,&ritual,&ritualClips,&circle,&lawyer,&victimClips,
+                    &grill,&pen,&canalClips,&keeper,&red,&keeperClips,&ritual,&ritualClips,&circle,&lawyer,&victimClips,
                     &wormClip}) r->read(pos,part);
         pos+=part.size();
     });
@@ -1257,19 +1288,23 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
           mesh.get<uint32_t>(elements+indices*2+56)==fixed,"Unsupported zm_zod geometry layout");
     World world;
     world.spawns=starts(entities.view(),world);
-    // The ?68 trigger has one axis-aligned hull. Both its center offset
-    // and half extents are local to the trigger entity.
-    size_t model=0x921e116+68*8;
-    size_t hull=0x921e70e + entities.get<uint16_t>(model+6)*32;
-    check(world.defenseCenter!=Vec{} && world.ritualAnchor.pos!=Vec{} &&
-          world.defenseSpawns.size()==4 && entities.get<uint16_t>(model+4)==1 &&
-          !entities.get<uint16_t>(hull+28),"Unexpected magician volume");
-    world.defenseHalf=entities.get<Vec>(hull+12);
-    for(int k=0;k<3;k++) {
-        world.defenseCenter[k]+=entities.get<Vec>(hull)[k];
-        check(isfinite(world.defenseCenter[k]) && world.defenseHalf[k]>0 &&
-              world.defenseHalf[k]<1000,"Bad ritual volume");
-    }
+    // Both triggers use a single axis-aligned hull local to the entity.
+    auto volume=[&](int index,Vec& center,Vec& half) {
+        size_t model=0x921e116+index*8;
+        size_t hull=0x921e70e + entities.get<uint16_t>(model+6)*32;
+        check(center!=Vec{} && entities.get<uint16_t>(model+4)==1 &&
+              !entities.get<uint16_t>(hull+28),"Unexpected quest volume");
+        half=entities.get<Vec>(hull+12);
+        for(int k=0;k<3;k++) {
+            center[k]+=entities.get<Vec>(hull)[k];
+            check(isfinite(center[k]) && half[k]>0 && half[k]<1000,"Bad quest volume");
+        }
+    };
+    check(world.ritualAnchor.pos!=Vec{} && world.defenseSpawns.size()==4,"Missing magician spawns");
+    check(world.badgeCrate.pos!=Vec{} && world.badgeDrop.pos!=Vec{} &&
+          world.badgeSpawns.size()==2,"Missing detective placement");
+    volume(68,world.defenseCenter,world.defenseHalf);
+    volume(79,world.badgeTrigger,world.badgeHalf);
     world.hookIcon=inlineImage("t7_hud_zm_beastmode_grapplehook",hookIcon.data);
     actors(world,characters,body,pistol,packages,imageCount);
     readRig(world,body,strings);
@@ -1358,6 +1393,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     placeRevive(world,revive,packages,imageCount);
     powerModels(world,power,packages,imageCount);
     beastModels(world,arms,orb,gargoyle,boxes,pen,ritual,circle,packages,imageCount);
+    world.cargoRig.tracks=std::move(canalClips.data);
     world.ritualRig.tracks=std::move(ritualClips.data);
     world.victimRig.names=world.wormRig.names=world.bloodhound.names;
     appendRig(world.victimRig,lawyer,0x6d84f06,"c_zom_zod_lawyer_reveal_fb",295);

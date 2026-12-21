@@ -62,7 +62,7 @@ uniform vec4 ritualLight;
 uniform vec4 energy[12];
 uniform int lampCount;
 uniform int emissive;
-uniform sampler2D emissionMap;
+uniform sampler2D emissionMap,detailMap;
 uniform vec3 tint,secondary;
 uniform highp sampler2DShadow shadowMap;
 uniform vec3 center;
@@ -94,9 +94,15 @@ void main(){
     vec3 n=normalize(surfaceNormal);
     if(dot(n,view)<0.)n=-n;
     vec4 albedo=mode==0?vec4(.41,.40,.39,1.):texture(baseMap,st);
-    if(mode==4) {
+    if(mode==4 || mode==6) {
         float weight=albedo.r;
-        albedo=vec4(mix(tint,secondary,weight)*(.48+.32*weight),1.);
+        vec3 layer=secondary;
+        if(mode==6)layer*=texture(detailMap,st*5.).rgb;
+        albedo=vec4(mix(tint,layer,weight)*(.48+.32*weight),1.);
+    } else if(mode==7) {
+        vec2 ripple=texture(detailMap,st).rg*2.-1.;
+        n=normalize(n+vec3(ripple,0.));
+        albedo.rgb=texture(baseMap,st+.015*ripple).rgb;
     } else if(mode==5)albedo=vec4(tint*albedo.r,1.);
     else albedo.rgb*=tint;
     if((mode==2 || mode==3) && albedo.a<.38)discard;
@@ -122,6 +128,10 @@ void main(){
         light+=vec3(1.,.15,.035)*glow*glow*(.35+max(0.,dot(n,delta)*inversesqrt(1.+d2)));
     }
     vec3 c=albedo.rgb*light;
+    if(mode==7) {
+        float fresnel=pow(1.-clamp(dot(n,normalize(view)),0.,1.),5.);
+        c+=light*(.05+.55*fresnel);
+    }
     if(emissive==1)c+=vec3(2.3,1.4,.58)*(.65+.35*albedo.r);
     if(emissive==4)c+=albedo.rgb*vec3(.76,1.22,1.55);
     else if(emissive>=2){
@@ -237,7 +247,7 @@ struct Draw {
     bool cutout;
     Vec secondary;
     int layer;
-    GLuint emission=0,occlusion=0;
+    GLuint emission=0,occlusion=0,detail=0;
     bool neon=false,keyCrate=false,reviveSign=false;
 };
 }
@@ -488,6 +498,10 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
         Draw d{{},{},s.first,s.count,tex,m.overlay,s.transform,bulb,m.tint,cutout,m.secondary,layer};
         d.keyCrate=w.keyCrate.contains(s.transform);
         d.reviveSign=m.name=="mtl_p7_zm_vending_revive_sign";
+        if(m.detail>=0) {
+            d.detail=upload(m.detail);
+            d.layer=layer==4?6:7;
+        }
         if(layer!=5)d.occlusion=upload(m.occlusion,true);
         if(on)d.emission=upload(m.emission);
         d.neon=m.name.find("signage_neon")!=string::npos;
@@ -557,6 +571,7 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
     }
     GLint emissive=loc("emissive");
     glUniform1i(loc("emissionMap"),3);
+    glUniform1i(loc("detailMap"),4);
     glUniform1i(loc("occlusionMap"),1);
     GLint hasOcclusion=loc("hasOcclusion");
     glUniform1i(hasOcclusion,0);
@@ -607,7 +622,12 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
             }
             lastOcclusion=occlusion;
         }
-        if(d.layer==4)glUniform3fv(secondary,1,d.secondary.data());
+        if(d.detail && textured) {
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D,d.detail);
+            glActiveTexture(GL_TEXTURE0);
+        }
+        if(d.layer==4 || d.layer==6)glUniform3fv(secondary,1,d.secondary.data());
         int source=d.emission && textured?(d.neon?2:3):int(d.lamp);
         if(d.reviveSign && reviveOn)source=4;
         if(source==2 || source==3) {

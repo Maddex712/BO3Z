@@ -133,6 +133,7 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.hasKey)text("SUMMONING KEY",122,height-153,18,gold,0);
             if(s.hasPen)text("FOUNTAIN PEN",122,height-178,18,gold,0);
             if(s.hasWorm)text("GATEWORM",122,height-178,18,gold,0);
+            if(s.hasBadge)text("DETECTIVE BADGE",122,height-203,18,gold,0);
             auto& ritual=s.scripts.ritual;
             if(ritual.active || ritual.outcomePC)
                 text(!ritual.active?(ritual.complete?"RITUAL COMPLETE":"RITUAL FAILED"):
@@ -147,6 +148,7 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.instaKill>0)text("INSTA-KILL    "+to_string(int(ceil(s.instaKill))),x,height-38,22,gold,.5f);
             if(s.quickRevive)text("QUICK REVIVE",122,height-128,18,0x83dcff,0);
             if(s.recovery>0)text("REVIVING   "+to_string(int(ceil(s.recovery))),x,y+116,24,cream,.5f);
+            else if(s.nearBadge())text(s.beast?"V   SMASH CRATE":"E   TAKE DETECTIVE BADGE",x,y+116,24,gold,.5f);
             else if(s.nearPen())text("E   TAKE FOUNTAIN PEN",x,y+116,24,gold,.5f);
             else if(int action=s.tableAction())text(action==6?"E   PLACE FOUNTAIN PEN":action==7?"E   BEGIN RITUAL":
                     action==8?"E   TAKE GATEWORM":"SUMMONING KEY REQUIRED",x,y+116,24,gold,.5f);

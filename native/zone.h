@@ -74,14 +74,14 @@ struct MapProgram {
     bool keyVisible=false,keyGlow=false;
     std::string keyAnimation;
     void revealKey();
-    struct Crane {
+    struct Memento {
         std::string signal,found,item,pickupSound,ready;
         int ritualState=0,questState=0;
         size_t pc=0;
         float started=-1,wake=-1;
         int state=0,glow=0;
         bool positioned=false,oriented=false,visible=false,usable=false;
-    } crane;
+    } crane,badge;
     struct Grate {
         std::string signal;
         size_t pc=0;
@@ -95,9 +95,12 @@ struct MapProgram {
         int mask=0;
         struct Spawn {float time;unsigned point;};
         std::vector<Spawn> spawns;
-    } ambush;
+    } ambush,badgeAmbush;
     std::shared_ptr<const Bytes> craftCode;
     bool advanceCrane(float time);
+    bool breakBadgeCrate(float time);
+    bool advanceBadge(float time);
+    void takeBadge(float time);
     void takePen(float time);
     void placePen();
     struct Ritual {

@@ -102,7 +102,7 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
             {"amb_zod_stairs_gate_right",Cue::stairRight},{"amb_zod_stairs_open",Cue::step0},
             {"zmb_crane_move_1",Cue::craneMove},{"zmb_crane_move_2",Cue::craneReturn},
             {"zmb_crane_arm_creak",Cue::craneCreak},{"zmb_crane_arm_release",Cue::craneRelease},
-            {"zmb_crane_box_smash",Cue::crateImpact},
+            {"zmb_crane_box_smash",Cue::crateImpact},{"zmb_bm_interaction_crate_large",Cue::bigBreak},
             {"zmb_zod_ritual_key_end",Cue::ritualEnd},{"zmb_zod_ritual_key_recombine",Cue::keyRecombine},
             {"zmb_zod_ritual_key_poof",Cue::keyPoof}
         };
@@ -123,7 +123,7 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
         for(int k=0;k<4;k++)q[k]=halfFloat(u16(off+k*2));
         return unit(q);
     };
-    if(cargo) {
+    if(cargo && last==355) {
         // XAnim delta part. The crate travels in the crane link's local
         // space, independently of the bone tracks that break it apart.
         size_t root=ids+4*channels+16*b.at(start-48);
@@ -178,7 +178,12 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     };
     for(int i=0;i<channels;++i) {
         int j=mapped[i];
-        if(i<n[0]) continue;
+        if(i<n[0]) {
+            // An identity rotation channel overrides the bind orientation.
+            // The broken crate boards share a rotated storage pose.
+            if(cargo && j>=0)for(auto& pose:clip.frames)pose[j].rotation={0,0,0,1};
+            continue;
+        }
         if(i<n[0]+n[1]+n[2]) {
             bool axial=i<n[0]+n[1];
             auto rotation=[&](unsigned k) {
@@ -499,39 +504,43 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
                      0x83f41ae - 0x834f000,36,&arm.bind);
     cargo=decodeClip(crate.rig,world.boxRig.tracks,crate.names,"p7_fxanim_zm_zod_crate_breakable_03_junction_anim",
                      0x84060b8-0x834f000,2240,&crate.bind);
-    check(crane.events.size()==4 && cargo.events.size()==1,"Missing crane events");
-    // Each cargo surface belongs to a single visibility group. Resolve
-    // the hide/show notes once, including the children of each joint.
-    auto& tracks=world.boxRig.tracks;
-    size_t clipName=0x84060b8-0x834f000;
-    size_t notes=clipName+50+4*read<uint16_t>(tracks,clipName-182);
-    vector<pair<float,float>> visible(crate.rig.size(),{0,2});
-    for(unsigned i=0;i<tracks.at(clipName-48);i++) {
-        size_t p=notes+16*i;
-        auto& action=crate.names.at(read<unsigned>(tracks,p));
-        if(action!="hide bone" && action!="show offhand")continue;
-        auto& joint=crate.names.at(read<unsigned>(tracks,p+8));
-        auto t=read<float>(tracks,p+4);
-        for(size_t j=0;j<crate.rig.size();j++)if(crate.rig[j].name==joint) {
-            if(action=="hide bone")visible[j].second=t;
-            else visible[j]={t,2};
+    canalBreak=decodeClip(crate.rig,crate.tracks,crate.names,"p7_fxanim_zm_zod_crate_breakable_03_canal_anim",
+                          0xf1e237a-0xf1e2000,36,&crate.bind);
+    check(crane.events.size()==4 && cargo.events.size()==1 && canalBreak.events.size()==1,"Missing crate events");
+    // Propagate the hide/show notes through the shared rig for each clip.
+    auto visibility=[&](const Bytes& tracks,size_t clipName,auto& result) {
+        size_t ids=find(tracks.begin()+clipName,tracks.end(),0)-tracks.begin()+1;
+        size_t notes=ids+4*read<uint16_t>(tracks,clipName-182);
+        vector<pair<float,float>> visible(crate.rig.size(),{0,2});
+        for(unsigned i=0;i<tracks.at(clipName-48);i++) {
+            size_t p=notes+16*i;
+            auto& action=crate.names.at(read<unsigned>(tracks,p));
+            if(action!="hide bone" && action!="show offhand" && action!="show bone")continue;
+            auto& joint=crate.names.at(read<unsigned>(tracks,p+8));
+            auto t=read<float>(tracks,p+4);
+            for(size_t j=0;j<crate.rig.size();j++)if(crate.rig[j].name==joint) {
+                if(action=="hide bone")visible[j].second=t;
+                else visible[j]={t,2};
+            }
         }
-    }
-    for(size_t i=1;i<visible.size();i++) {
-        auto parent=visible[crate.rig[i].parent];
-        visible[i].first=max(visible[i].first,parent.first);
-        visible[i].second=min(visible[i].second,parent.second);
-    }
-    size_t start=0;
-    for(auto count:world.cargo.counts) {
-        auto interval=visible.at(world.cargo.skin.at(world.cargo.indices.at(start)).joints[0]);
-        for(unsigned j=0;j<count;j++) {
-            auto& skin=world.cargo.skin.at(world.cargo.indices.at(start++));
-            for(int k=0;k<4;k++)if(skin.weights[k])
-                check(interval==visible.at(skin.joints[k]),"Ambiguous crate visibility");
+        for(size_t i=1;i<visible.size();i++) {
+            auto parent=visible[crate.rig[i].parent];
+            visible[i].first=max(visible[i].first,parent.first);
+            visible[i].second=min(visible[i].second,parent.second);
         }
-        cargoVisibility.push_back(interval);
-    }
+        size_t start=0;
+        for(auto count:world.cargo.counts) {
+            auto interval=visible.at(world.cargo.skin.at(world.cargo.indices.at(start)).joints[0]);
+            for(unsigned j=0;j<count;j++) {
+                auto& skin=world.cargo.skin.at(world.cargo.indices.at(start++));
+                for(int k=0;k<4;k++)if(skin.weights[k])
+                    check(interval==visible.at(skin.joints[k]),"Ambiguous crate visibility");
+            }
+            result.push_back(interval);
+        }
+    };
+    visibility(world.boxRig.tracks,0x84060b8-0x834f000,cargoVisibility);
+    visibility(crate.tracks,0xf1e237a-0xf1e2000,canalVisibility);
     auto& stair=world.stairRig;
     auto& gate=world.grillRig;
     stairsOpen=decodeClip(stair.rig,world.boxRig.tracks,stair.names,"p7_fxanim_zm_zod_mechanical_stairs_open_anim",
@@ -689,6 +698,7 @@ vector<Sample> samples(int fd,int levelFd) {
     add(797,"key_recombine.");
     add(796,"key_poof.");
     add(790,"worm_lp.");
+    add(625,"crate_big_break.");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

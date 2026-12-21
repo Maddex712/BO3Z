@@ -9,7 +9,7 @@ enum class Cue { shot,empty,load,hit,kill,hurt,swing,round,death,growl,buy,burst
                  stairLatch,stairLeft,stairRight,step0,step1,step2,step3,step4,step5,
                  craneMove,craneCreak,craneRelease,craneReturn,crateImpact,memento,place,
                  portalStart,portalEnd,keeperHit,keeperDeath,ritualStart,ritualEnd,barrierUp,barrierDown,worm,ritualDeath,
-                 ritualHum,keyRecombine,keyPoof,wormLoop,count };
+                 ritualHum,keyRecombine,keyPoof,wormLoop,bigBreak,count };
 static_assert(int(Cue::count)<=96,"Android sound events must fit in three jints");
 struct Clip {
     float fps{};
@@ -22,7 +22,8 @@ struct Retail {
     Clip walk,alternate,attack,death;
     std::array<Clip,2> beastIdle,beastStrike,beastRaise,beastRun;
     Clip beastShock,keyIdle,boxStart,boxIdle,stairsOpen,grillOpen,crane,cargo;
-    std::vector<std::pair<float,float>> cargoVisibility;
+    Clip canalBreak;
+    std::vector<std::pair<float,float>> cargoVisibility,canalVisibility;
     std::vector<Vec> stairFloor;
     Clip grappleOut,grapplePull,grappleIn,keeperRun,keeperAttack;
     Clip ritualStart,ritualLoop,ritualFast,ritualEnd,ritualIdle;

@@ -133,7 +133,8 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
                      g.pickupMessage>0?g.pickupId:0,int(ceil(g.doublePoints)),int(ceil(g.instaKill)),
                      g.beast?max(1,int(ceil(g.scripts.mana*Solo::beastTime))):0,
                      g.shockTarget()>=0?4:g.hookTarget()>=0?3:g.nearKey()?2:g.nearPen()?5:
-                     table?table:g.basin()>=0?1:0,g.scripts.beastCharges,int(g.hasKey)|(int(g.hasPen)<<1)|(int(g.hasWorm)<<2),
+                     g.nearBadge()?10:table?table:g.basin()>=0?1:0,g.scripts.beastCharges,
+                     int(g.hasKey)|(int(g.hasPen)<<1)|(int(g.hasWorm)<<2)|(int(g.hasBadge)<<3),
                      jint(events[1]),g.pulling,int(g.camera.eye[2]),
                      a.playing?int(g.transformerVolume()*100):0,int(t7::Cue::machineLoop),
                      ritual.active?int(ritual.progress):ritual.outcomePC?(ritual.complete?-2:-3):-1,

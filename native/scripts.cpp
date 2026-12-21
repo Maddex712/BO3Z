@@ -579,8 +579,15 @@ struct Machine {
     int returnValue=0;
     float interval=0;
     static constexpr unsigned roundInterval=0x6a46e950;
-    Machine(View bytes,MapProgram& program,map<uint32_t,int>& vars):
-        b(bytes),out(program),fields(vars) {
+    enum class Site { Magician,Detective };
+    MapProgram::Memento& memento;
+    MapProgram::Ambush& guards;
+    const string character;
+    Machine(View bytes,MapProgram& program,map<uint32_t,int>& vars,Site site=Site::Magician):
+        b(bytes),out(program),fields(vars),
+        memento(site==Site::Detective?out.badge:out.crane),
+        guards(site==Site::Detective?out.badgeAmbush:out.ambush),
+        character(site==Site::Detective?"detective":"magician") {
         size_t p=u(36);
         for(unsigned i=0;i<h(60);++i) {
             Import f{u(p),u(p+4),b[p+10],b[p+11]};
@@ -655,13 +662,18 @@ struct Machine {
             for(auto& value:locals)saved.locals.push_back(get<string>(value));
             out.waits.at(self).frames.push_back(std::move(saved));
         };
-        if(symbol==keepers && out.ambush.pc) {
+        if(symbol==drop && memento.pc) {
+            check(memento.pc>begin && memento.pc<stop && !(memento.pc&1),"Invalid memento continuation");
+            pc=memento.pc;memento.pc=0;
+            locals.resize(6);locals[5]=args.at(0);locals[3]=character;
+        }
+        if(symbol==keepers && guards.pc) {
             // The spawner and character name are the only live locals at
             // the found flag. Resume once and schedule each timed effect.
-            check(out.ambush.pc>=begin && out.ambush.pc<stop && !(out.ambush.pc&1) &&
-                  out.ambush.start>=0,"Invalid Keeper continuation");
-            pc=out.ambush.pc;out.ambush.pc=0;
-            locals.resize(10);locals[9]=out.ambush.district;locals[8]=Entity{2};
+            check(guards.pc>=begin && guards.pc<stop && !(guards.pc&1) &&
+                  guards.start>=0,"Invalid Keeper continuation");
+            pc=guards.pc;guards.pc=0;
+            locals.resize(10);locals[9]=guards.district;locals[8]=Entity{2};
             stack.emplace_back(0);
         }
         // Only the district survives the outcome delay. Both defense
@@ -759,7 +771,12 @@ struct Machine {
                     readyTime+=delay;break;
                 }
                 if(symbol==drop) {
-                    check(delay==0 && stack.empty(),"Unsupported delayed memento");
+                    check(delay>=0 && delay<=5 && stack.empty() && !frame,"Bad memento wait");
+                    if(delay>0) {
+                        check(memento.started>=0 && get<string>(locals.at(3))==character,"Missing item source");
+                        memento.pc=pc;memento.wake=memento.started+delay;
+                        return;
+                    }
                     break;
                 }
                 check((grapple || symbol==setup) && stack.empty() && delay>0 && delay<=1 && pendingHook<0,"Bad registration delay");
@@ -972,8 +989,8 @@ struct Machine {
                     check(get<Function>(value).symbol==0x411c908f,"Unknown Keeper death callback");break;
                 case Ref::Placement:
                     check(get<PlacementField>(value).hash==ref,"Invalid memento placement");
-                    if(ref==0x722885f3)out.crane.positioned=true;
-                    else out.crane.oriented=true;
+                    if(ref==0x722885f3)memento.positioned=true;
+                    else memento.oriented=true;
                     break;
                 case Ref::Local:locals.at(ref)=value;break;
                 case Ref::Element:named[key]=get<Entity>(value);break;
@@ -1279,7 +1296,7 @@ struct Machine {
                 } else if(symbol==pickupSound) {
                     check(receiver=="@solo" && f.space==0x4624f91a && f.symbol==0x921a1574,
                           "Unknown pickup sound call");
-                    out.crane.pickupSound=str(0);
+                    memento.pickupSound=str(0);
                 } else if(symbol==ritualReady) {
                     check(level && f.symbol==0x74d6b22f,"Unknown ritual notification");
                     if(f.space==0xad23e503)out.crane.ready=str(0);
@@ -1321,8 +1338,8 @@ struct Machine {
                         check(f.symbol==0x74d6b22f,"Unknown portal method");
                         portalBits=num(1);
                     }
-                } else if(symbol==keepers && out.ambush.start>=0) {
-                    auto& a=out.ambush;
+                } else if(symbol==keepers && guards.start>=0) {
+                    auto& a=guards;
                     bool local=f.space==0x1f61c67f;
                     if(local && f.symbol==ritualIndex) {
                         run(ritualIndex,depth+1,stack);result=returnValue;
@@ -1331,7 +1348,7 @@ struct Machine {
                         if(portalBits) {a.open=readyTime;a.mask=portalBits;}
                         else a.close=readyTime;
                     } else if(f.space==0x14b42b8a && f.symbol==0x7faf4c39) {
-                        check(str(0)=="memento_spawn_point_magician","Bad Keeper query");
+                        check(str(0)=="memento_spawn_point_"+character,"Bad Keeper query");
                         result=Array::Entities;
                     } else if(level && f.space==0xb8707f8e && f.symbol==0xbcf7d3ea) {
                         check(get<Array>(stack.at(0))==Array::Entities,"Missing Keeper portals");
@@ -1347,19 +1364,20 @@ struct Machine {
                         check(get<Group>(stack.at(0)).size()==entities,"Incomplete Keeper group");
                     } else throw runtime_error("Unknown Keeper spawn method");
                 } else if(symbol==drop || symbol==keepers) {
-                    auto& c=out.crane;
+                    auto& c=memento;
+                    auto name="memento_"+character;
                     if(f.space==0x1f61c67f && f.symbol==0x6ada35ba) {
                         check(str(1)=="targetname","Unknown entity selector");
-                        if(str(0)=="memento_magician_drop_phrase")result=monostate{};
+                        if(str(0)==name+"_drop_phrase")result=monostate{};
                         else {check(str(0)=="ritual_zombie_spawner","Unknown ritual entity");result=Entity{2};}
                     } else if(f.space==0x4624f91a && f.symbol==0x836451f4) {
-                        check(str(0)=="memento_magician_drop","Unknown memento type");
+                        check(str(0)==name+"_drop","Unknown memento type");
                         result=str(0).substr(8,str(0).size()-13);
                     } else if(level && f.space==0xf37770c8 && f.symbol==0x1f5d26ed) {
-                        check(str(0)=="ritual_magician" && str(1)=="memento_magician","Unknown inventory item");
+                        check(str(0)=="ritual_"+character && str(1)==name,"Unknown inventory item");
                         c.item=str(1);result=Entity{1};
                     } else if(f.space==0x14b42b8a && f.symbol==0x7922262b) {
-                        check(str(0)=="memento_magician_drop_point" && str(1)=="targetname","Missing drop point");
+                        check(str(0)==name+"_drop_point" && str(1)=="targetname","Missing drop point");
                         result=Entity{0};
                     } else if(object==1 && f.space==0x71e9cb84 && f.symbol==0x74d6b22f) {
                         if(str(0)=="item_glow_fx")c.glow=num(1);
@@ -1369,7 +1387,7 @@ struct Machine {
                     else if(f.space==0x1f61c67f && f.symbol==keepers && symbol==drop)run(keepers,depth+1,stack);
                     else if(level && symbol==keepers && f.space==0xad23e503 && f.symbol==0x1ab5ebec) {
                         check(locals.size()==10 && get<Entity>(locals[8]).index==2,"Bad ritual spawner");
-                        out.ambush.pc=pc;out.ambush.district=get<string>(locals[9]);
+                        guards.pc=pc;guards.district=get<string>(locals[9]);
                         c.found=str(0);return;
                     } else throw runtime_error("Unknown memento method");
                 } else if(quest) {
@@ -1585,18 +1603,38 @@ bool MapProgram::advanceCrane(float time) {
     return true;
 }
 
-void MapProgram::takePen(float time) {
-    check(crane.visible && crane.usable && crane.item=="memento_magician","No memento to collect");
-    Machine(*craftCode,*this,serverFields).run(Machine::pickupSound,0,{crane.item},"@solo");
-    check(crane.pickupSound=="zmb_zod_memento_pickup","Unexpected memento pickup");
-    check(ambush.pc && isfinite(time) && time>=0,"Missing Keeper wait");
-    ambush.start=time;
-    Machine(*questCode,*this,serverFields).run(Machine::keepers,0,{ambush.district});
-    check(ambush.open>=0 && ambush.mask==8 && ambush.spawns.size()==2 &&
-          ambush.close>ambush.spawns.back().time,"Invalid ambush schedule");
-    crane.usable=crane.visible=false;
-    crane.glow=0;
+bool MapProgram::breakBadgeCrate(float time) {
+    if(badge.started>=0 || grate.started<0 || !isfinite(time) || time<grate.started+grate.duration)return false;
+    badge.started=time;
+    Machine(*questCode,*this,serverFields,Machine::Site::Detective).run(Machine::drop,0,{string("memento_detective_drop")});
+    check(badge.pc && badge.wake>time,"Missing detective drop delay");
+    return true;
 }
+bool MapProgram::advanceBadge(float time) {
+    if(badge.wake<0 || !isfinite(time) || time<badge.wake)return false;
+    badge.wake=-1;
+    Machine(*questCode,*this,serverFields,Machine::Site::Detective).run(Machine::drop,0,{string("memento_detective_drop")});
+    check(badge.positioned && badge.oriented && badge.visible && badge.usable &&
+          badge.found=="memento_detective_found","Incomplete badge drop");
+    return true;
+}
+static void takeMemento(MapProgram& script,Machine::Site site,float time) {
+    Machine quest(*script.questCode,script,script.serverFields,site);
+    auto& item=quest.memento;
+    auto& ambush=quest.guards;
+    check(item.visible && item.usable && item.item=="memento_"+quest.character,"No memento to collect");
+    check(ambush.pc && isfinite(time) && time>=0,"Missing Keeper wait");
+    Machine(*script.craftCode,script,script.serverFields,site).run(Machine::pickupSound,0,{item.item},"@solo");
+    check(item.pickupSound=="zmb_zod_memento_pickup","Unexpected memento pickup");
+    ambush.start=time;
+    quest.run(Machine::keepers,0,{ambush.district});
+    check(ambush.open>=0 && ambush.mask==(site==Machine::Site::Detective?2:8) &&
+          ambush.spawns.size()==2 && ambush.close>ambush.spawns.back().time,"Invalid ambush schedule");
+    item.usable=item.visible=false;
+    item.glow=0;
+}
+void MapProgram::takePen(float time) {takeMemento(*this,Machine::Site::Magician,time);}
+void MapProgram::takeBadge(float time) {takeMemento(*this,Machine::Site::Detective,time);}
 
 void MapProgram::placePen() {
     check(!crane.pickupSound.empty() && crane.ready.empty(),"No carried memento");

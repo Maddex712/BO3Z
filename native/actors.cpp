@@ -69,7 +69,7 @@ void main(){
         if(kind==23) {
             v=pose(position,0);
             surfaceNormal=spin(meshNormal.xyz*2.-1.,0);
-        } else if(kind==5 || kind==8 || kind==12 || kind==13 || kind==20 || kind==21)
+        } else if(kind==5 || kind==8 || kind==12 || kind==13 || kind==20 || kind==21 || kind==26 || kind==27)
             surfaceNormal=meshNormal.xyz*2.-1.;
         else if(kind==0 || kind==10 || kind==11 || kind>=14)skin(v);
         else {
@@ -157,7 +157,22 @@ void main(){
         color=vec4(albedo.rgb*(.68+.65*diffuse+fire)+spec*.22+glow*vec3(1.,.49,.18)*(1.+flinch),1.);
         return;
     }
-    if(kind==20 || kind==23) {
+    if(kind==26) {
+        // The badge face has engraved normals and no diffuse map.
+        vec2 xy=albedo.rg*2.-1.;
+        vec3 a=dFdx(pos),b=dFdy(pos);
+        vec2 u=dFdx(uv),v=dFdy(uv);
+        vec3 t=cross(b,n)*u.x+cross(n,a)*v.x;
+        vec3 l=cross(b,n)*u.y+cross(n,a)*v.y;
+        float scale=inversesqrt(max(1e-16,max(dot(t,t),dot(l,l))));
+        vec3 relief=normalize((t*xy.x+l*xy.y)*scale+n*sqrt(max(.001,1.-dot(xy,xy))));
+        float light=max(0.,dot(relief,sun));
+        float shine=pow(max(0.,dot(relief,normalize(sun+view))),24.);
+        color=vec4(vec3(.28+.55*light+shine)+fire+flinch*vec3(.29,.15,.04)*(.25+rim),1.);
+        return;
+    }
+    if(kind==27)albedo.rgb*=sqrt(vec3(.039546,.033865,.03068));
+    if(kind==20 || kind==23 || kind==27) {
         color=vec4(albedo.rgb*(.85+.65*diffuse+fire)+spec*.36+flinch*vec3(.46,.24,.05)*(.25+rim),1.);
         return;
     }
@@ -172,17 +187,18 @@ void main(){
         color=vec4(steel+spec*.18+rim*.05,1.);
         return;
     }
-    if(kind>=14 && kind<=17) {
+    if((kind>=14 && kind<=17) || kind==28) {
         // Painted and bare metal use a layer mask. The dial, decals and
         // label are color textures. The pilot light has its own surface.
         if(kind==17) {
             color=vec4(albedo.rgb*(.55+diffuse)+.28*spec,.18+.43*rim);
             return;
         }
-        if(kind==14)albedo=vec4(mix(baseTint,layerTint,albedo.r),1.);
+        if(kind==14 || kind==28)albedo=vec4(mix(baseTint,layerTint,albedo.r),1.);
         else if(albedo.a<.3)discard;
         else albedo.rgb*=baseTint;
         vec3 finish=albedo.rgb*(vec3(.64,.71,.83)+diffuse)+spec*.27+rim*.08;
+        if(kind==28)finish=finish*1.15/(1.+.33*finish);
         if(kind==16)finish+=flinch>0.?vec3(.18,1.,.5):baseTint;
         color=vec4(mix(finish,vec3(.22,.27,.36),min(length(eye-pos)*.00047,.55)),1.);
         return;
@@ -245,7 +261,7 @@ struct Buffer {
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
     Buffer bodies[2],heads[2],gun,hands,burst,gate,keeper,ritualKey,relic,circle,victim;
-    Buffer tentacles[2],key,gargoyle,powerBox,stairs,grill,crane,cargo,pen;
+    Buffer tentacles[2],key,gargoyle,powerBox,stairs,grill,crane,cargo,pen,badge;
     GLuint wideBuffer=0;
     void widePalette(const Pose& pose) {
         array<Quat,590> joints{};
@@ -308,9 +324,11 @@ struct Actors::Impl {
             int image=b.m->images[i];
             int part=kind==10 && (i==0 || i==6 || i==7)?11:kind==12 && i==1?13:kind;
             if(&b==&victim && i==7)part=25;
+            if(&b==&badge && i==1)part=27;
             if(surfaces) {
                 if(kind==18)part=surfaces[i].mask>=0?14:surfaces[i].occlusion>=0?18:15;
                 else part=i==8?16:i==0 || i==7 || i==10?15:14;
+                if(&b==&cargo && i==7)part=28;
                 glUniform3fv(loc("baseTint"),1,surfaces[i].tint.data());
                 glUniform3fv(loc("layerTint"),1,surfaces[i].secondary.data());
             }
@@ -384,6 +402,7 @@ void main(){
     impl->prepare(impl->gate,world.gate,catalog,0);
     impl->prepare(impl->stairs,world.staircase,catalog,73);
     impl->prepare(impl->pen,world.pen,catalog,0);
+    impl->prepare(impl->badge,world.badge,catalog,0);
     impl->prepare(impl->ritualKey,world.ritualKey,catalog,45);
     impl->prepare(impl->victim,world.victim,catalog,295);
     impl->prepare(impl->relic,world.relic,catalog,40,world.wormGlow);
@@ -506,6 +525,23 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             glUniform1i(r.loc("wideRig"),1);
             r.draw(r.cargo,18,s.map.cargoMaterials.data(),&assets.cargoVisibility,phase);
             glUniform1i(r.loc("wideRig"),0);
+        }
+        auto& crate=s.map.badgeCrate;
+        if(hypot(crate.pos[0]-c.eye[0],crate.pos[1]-c.eye[1])<1600) {
+            auto& badge=s.scripts.badge;
+            float phase=badge.started<0?0:min((s.elapsed-badge.started)/assets.canalBreak.duration(),1.f);
+            glUniform3fv(r.loc("origin"),1,crate.pos.data());
+            r.value("yaw",crate.yaw);
+            r.widePalette(assets.canalBreak.sample(phase));
+            glUniform1i(r.loc("wideRig"),1);
+            r.draw(r.cargo,18,s.map.cargoMaterials.data(),&assets.canalVisibility,phase);
+            glUniform1i(r.loc("wideRig"),0);
+            if(badge.visible) {
+                auto& p=s.map.badgeDrop;
+                glUniform3fv(r.loc("origin"),1,p.pos.data());
+                r.value("yaw",p.yaw);r.value("flinch",badge.glow?1:0);
+                r.draw(r.badge,26);r.value("flinch",0);
+            }
         }
         auto& circle=s.map.ritualCircle;
         if(hypot(circle.pos[0]-c.eye[0],circle.pos[1]-c.eye[1])<1600) {

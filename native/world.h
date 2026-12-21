@@ -24,7 +24,7 @@ struct Material {
     bool overlay=false,hidden=false;
     Vec tint{1,1,1};
     Vec secondary{1,1,1};
-    int mask=-1,occlusion=-1,emission=-1;
+    int mask=-1,occlusion=-1,emission=-1,detail=-1;
 };
 struct Brush { Vec lo,hi; std::vector<Vec> rim; bool solid=true; };
 struct Skin {
@@ -93,7 +93,10 @@ struct World {
     Model victim;
     Model ritualKey,relic;
     std::vector<Placement> keeperSpawns;
-    Model crane,cargo,pen,keeper;
+    Placement badgeCrate,badgeDrop;
+    Vec badgeTrigger{},badgeHalf{};
+    std::vector<Placement> badgeSpawns;
+    Model crane,cargo,pen,keeper,badge;
     ViewModel keeperRig;
     ViewModel craneRig,cargoRig;
     std::array<Material,10> craneMaterials;
