@@ -251,6 +251,14 @@ int main(int argc,char** argv) try {
             }
             if(!neon || !fixtures || !basin || !teak)throw runtime_error("Missing map lighting or color maps");
             if(!rainShell || !truckShading)throw runtime_error("Missing flatbed material layers");
+            unsigned facade=0;
+            bool trim=false;
+            for(auto& s:w.surfaces)if(s.object!=~0u && w.materials.at(s.object).name=="3ab6ecf5a") {
+                ++facade;
+                auto& m=w.materials.at(s.material);
+                if(m.name=="t7_brick_trim_worn_dirty_tan_wet")trim=true;
+            }
+            if(facade!=35 || !trim)throw runtime_error("Incomplete alley facade materials");
             for(auto& m:w.materials) ++matches[unsigned(m.match)];
             geometry.add(w.transforms);
             for(auto& brush:w.brushes) geometry.add(brush.rim);
@@ -300,6 +308,10 @@ int main(int argc,char** argv) try {
             }
             for(size_t i=0;i<w.hooks.size();i++)if(abs(w.program.hookReady[i]-float(i)*.05f)>.0001f)
                 throw runtime_error("Grapple script timing changed");
+            for(auto mesh:{&w.staircase,&w.stairClip,&w.grill}) {
+                geometry.add(mesh->vertices);geometry.add(mesh->indices);
+                for(int i:mesh->images)geometry.add(catalog.image(i).rgba);
+            }
             geometry.add(w.powerBox.vertices);geometry.add(w.powerBox.indices);
             for(int i:w.powerBox.images)geometry.add(catalog.image(i).rgba);
             geometry.add(w.gargoyle.vertices);geometry.add(w.gargoyle.indices);
@@ -426,6 +438,35 @@ int main(int argc,char** argv) try {
                 if(game.beast || game.pulling>=0 || !player.grounded() || player.feet()!=human)
                     throw runtime_error("Failed grapple return");
             }
+            if(w.stairs.size()!=5 || assets.stairsOpen.events.size()!=8 || assets.grillOpen.events.size()!=3)
+                throw runtime_error("Missing stair bundles or notifies");
+            for(auto& [name,route]:w.stairs) {
+                auto p=route.base.pos;
+                float c=cos(route.base.yaw),s=sin(route.base.yaw);
+                for(bool power:{false,true}) {
+                    game.reset();
+                    if(power) {
+                        size_t index=game.scripts.stairSwitch.at(name);
+                        if(!game.scripts.shockBox(index,1,"zombie_beast_lightning_dwl",1))
+                            throw runtime_error("No stair trigger");
+                        game.elapsed=1;
+                        for(int i=0;i<90;i++)game.advance(1.f/60,{});
+                        if(game.flags.contains(route.flag))throw runtime_error("Stairs open before clip ends");
+                        for(int i=0;i<75;i++)game.advance(1.f/60,{});
+                        if(!game.flags.contains(route.flag) ||
+                           count(game.sounds.begin(),game.sounds.end(),t7::Cue::stairLatch)!=1 ||
+                           count(game.sounds.begin(),game.sounds.end(),t7::Cue::step0)!=2)
+                            throw runtime_error("Stair event or path missing");
+                    }
+                    player.reset({p[0]-60*c,p[1]-60*s,p[2]+10});
+                    for(int i=0;i<105;i++)player.move(1.f/60,165*c,165*s);
+                    auto at=player.feet();
+                    float along=(at[0]-p[0])*c+(at[1]-p[1])*s;
+                    if(power?(along<210 || at[2]<p[2]+116):along>=0)
+                        throw runtime_error("Stair collision regression in "+name);
+                }
+            }
+            game.reset();
             if(w.brushes.size()<33000 || w.placed<58000) throw runtime_error("Placement or collision regression");
             cout<<"world="<<w.checkedSurfaces<<" static="<<w.fixedSurfaces
                 <<" triangles="<<w.fixedTriangles<<" spawns="<<w.spawns.size()

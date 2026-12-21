@@ -182,6 +182,7 @@ void Solo::startArea() {
     search.queue.clear();search.cells.clear();retry=0;
     scripts=map.program;
     flags.clear();activeZones={zone};
+    player.stairs(assets.stairFloor,flags);
     for(auto& name:scripts.initial)activeZones.insert(name);
     if(!district) {
         player.reset(spawn);
@@ -375,7 +376,7 @@ int Solo::shockTarget() const {
         if(along<=0 || len>=best || len<1 || len*len-along*along>27*27)continue;
         if(v[0]*cos(b.yaw)+v[1]*sin(b.yaw)>=0)continue;
         for(float& x:v)x/=len;
-        if(player.trace(camera.eye,v,len)<len-4)continue;
+        if(player.shotTrace(camera.eye,v,len)<len-4)continue;
         best=len;target=int(i);
     }
     return target;
@@ -664,7 +665,26 @@ void Solo::pursue(Enemy& e) {
 }
 void Solo::tick(Input input) {
     if(!health) return;
+    float beforeTick=elapsed;
     elapsed+=dt;
+    // The opening clips start together. Release both gates and publish
+    // the route to pathfinding only once every tread has settled.
+    for(auto& [name,route]:map.stairs) {
+        auto& box=scripts.switches.at(scripts.stairSwitch.at(name));
+        if(!box.light || flags.contains(route.flag))continue;
+        float age=elapsed-box.activated;
+        for(auto clip:{&assets.grillOpen,&assets.stairsOpen}) {
+            for(auto [t,cue]:clip->events) {
+                float when=t*clip->duration();
+                if(when>=beforeTick-box.activated && when<age)sounds.push_back(cue);
+            }
+        }
+        if(age>=assets.stairsOpen.duration()) {
+            activate(route.flag);
+            player.stairs(assets.stairFloor,flags);
+            if(player.grounded())beginSearch();
+        }
+    }
     updatePickups();
     decay(hurt);decay(healDelay);decay(invincible);decay(hit);decay(announcement);
     decay(cooldown);decay(kick);decay(knife);

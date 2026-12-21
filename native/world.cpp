@@ -69,6 +69,7 @@ vector<Vec> starts(string_view text,World& world) {
         bool kiosk=name=="beast_mode_kiosk" && value("model")=="p7_zm_zod_beast_basin";
         bool hook=name=="grapple_target" && value("model")=="p7_zm_zod_beast_gargoyle";
         bool box=value("prefabname")=="powerbox";
+        bool stair=name=="stair_staircase" || name=="stair_gate";
         bool crate=value("scriptbundlename")=="p7_fxanim_zm_zod_crate_breakable_03_start_bundle";
         bool unlock=name=="unlock_quest_key" && note=="beast_melee_only";
         bool key=name=="quest_key_pickup" && value("model")=="p7_fxanim_zm_zod_summoning_key_mod";
@@ -76,14 +77,24 @@ vector<Vec> starts(string_view text,World& world) {
         bool omni=value("classname")=="build_light" && value("PRIMARY_TYPE")=="PRIMARY_OMNI";
         bool candle=fx.starts_with("light/fx_light_candle_");
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
-        if(!box && !hook && !kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
+        if(!stair && !box && !hook && !kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
            !burst && name!="initial_spawn_points")continue;
         auto p=item.find("\"origin\" \"");
         Vec v{};
         check(p!=string_view::npos && sscanf(string(item.substr(p+10,96)).c_str(),"%f %f %f",
               &v[0],&v[1],&v[2])==3,"Missing spawn coordinates");
         for(float x:v) check(isfinite(x) && abs(x)<50000,"Invalid spawn coordinates");
-        if(box) {
+        if(stair) {
+            auto& route=world.stairs[value("script_string")];
+            auto flag=value("script_flag_set");
+            check(!flag.empty() && (route.flag.empty() || route.flag==flag),"Stair flag mismatch");
+            route.flag=flag;
+            float yaw;
+            check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1 && isfinite(yaw),"Bad stair orientation");
+            World::Placement placement{v,yaw*.01745329252f};
+            if(name=="stair_staircase")route.base=placement;
+            else route.gates.push_back(placement);
+        } else if(box) {
             const bool trigger=name=="use_elec_switch";
             auto id=trigger?value("target"):name;
             int circuit=stoi(value("script_int"));
@@ -156,6 +167,9 @@ vector<Vec> starts(string_view text,World& world) {
         }
         check(found,"Missing gate model origin");
     }
+    check(world.stairs.size()==5,"Missing mechanical stairs");
+    for(auto& [_,route]:world.stairs)
+        check(route.gates.size()==2 && route.base.pos!=Vec{},"Incomplete stair assembly");
     check(boxes.size()==16 && boxes.size()==world.switches.size(),"Missing transformer entities");
     for(auto& binding:world.switches) {
         check(parts.at(binding.target)==7,"Incomplete transformer");
@@ -405,7 +419,7 @@ void loadBrushes(World& w,const Region& r) {
         for(int k=0;k<3;k++) valid&=abs(a[k]-lo[k])<.05f && abs(b[k]-hi[k])<.05f;
         for(size_t i=0;i<lower.size();i++) for(int k=0;k<2;k++)
             valid&=abs(lower[i][k]-upper[i][k])<.05f;
-        if(valid) w.brushes.push_back({lo,hi,std::move(lower)});
+        if(valid) w.brushes.push_back({lo,hi,std::move(lower),bool(r.get<uint32_t>(p+12)&1)});
     }
     check(first==467002,"Incomplete brush point table");
 }
@@ -516,11 +530,16 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
     vector<uint32_t> indices;
     vector<unsigned> counts;
     unsigned base=w.vertices.size();
+    // Mechanical stairs store the skinned surfaces first in the payload
+    // and the static frame first in material order.
+    bool mixed=name.starts_with("p7_fxanim_zm_zod_mechanical_stairs_");
+    vector<pair<unsigned,unsigned>> ranges;
     for(unsigned i=0;i<parts;++i) {
         size_t q=section+i*96;
         unsigned verts=r.get<uint16_t>(q+4),num=3*r.get<uint16_t>(q+6);
         unsigned v=r.get<uint32_t>(q+8),first=r.get<uint32_t>(q+12);
-        if(first!=indices.size() || num>count-first || v>=n || verts>n-v) return {};
+        if((!mixed && first!=indices.size()) || first>count || num>count-first || v>=n || verts>n-v) return {};
+        if(mixed)ranges.emplace_back(first,first+num);
         counts.push_back(num);
         for(unsigned j=0;j<num;j++) {
             unsigned x=payload.get<uint16_t>((first+j)*2);
@@ -529,12 +548,21 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
         }
     }
     if(indices.size()!=count || w.vertices.size()+n>6500000) return {};
+    if(mixed) {
+        sort(ranges.begin(),ranges.end());
+        unsigned cursor=0;
+        for(auto [first,last]:ranges) {
+            check(first==cursor,"Overlapping stair parts");cursor=last;
+        }
+    }
     if(skin) {
         static_assert(sizeof(Skin)==12);
         unsigned offset=field(40);
-        check(field(8)==n && offset>=attrs+16*n && offset+12ull*n<=size,"Bad bone stream");
-        skin->resize(n);
-        for(unsigned i=0;i<n;++i) {
+        unsigned weighted=field(8);
+        check((weighted==n || (mixed && weighted<n)) && offset>=attrs+16*n &&
+              offset+12ull*weighted<=size,"Bad bone stream");
+        skin->resize(n,Skin{{255,0,0,0},{0,0,0,0}});
+        for(unsigned i=0;i<weighted;++i) {
             auto& s=skin->at(i);
             s=payload.get<Skin>(offset+i*12);
             int sum=0;
@@ -627,7 +655,7 @@ void actors(World& w,const Region& r,const Region& body,const Region& pistol,
     w.metal=images.at("i_wpn_t7_zmb_zod_revolver38_s");
 }
 
-void placeProps(World& w,const Region& dir,const Region& models,const Region& placements,
+void placeProps(World& w,const Region& dir,const Region& models,const Region& embedded,const Region& placements,
                 const Catalog& packages,unsigned imageCount,vector<uint64_t>& aliases) {
     vector<size_t> headers;
     auto bytes=models.view();
@@ -679,33 +707,55 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
     w.gate.images={int(tile),int(tile),int(tile)};
     map<size_t,Prop> cache;
     map<uint64_t,unsigned> materialIds;
-    for(size_t i=1;i<headers.size();++i) {
+    auto bindMaterials=[&](const Region& src,size_t begin,size_t end,unsigned first,unsigned limit) {
         vector<unsigned> ids;
-        for(unsigned n=slots[i-1]+1;n<slots[i];n++) if(type(n)==6) ids.push_back(n);
-        if(ids.empty()) continue;
-        size_t end=headers[i]-modelStart;
+        for(unsigned n=first;n<limit;n++) if(type(n)==6)ids.push_back(n);
+        if(ids.empty())return;
+        end-=src.base;
         vector<size_t> names;
-        auto segment=bytes.substr(0,end);
-        for(size_t q=headers[i-1]-modelStart+392;(q=segment.find("mc/",q))!=string_view::npos;q+=3){
+        auto segment=src.view().substr(0,end);
+        for(size_t q=begin-src.base;(q=segment.find("mc/",q))!=string_view::npos;q+=3){
             size_t j=q+3;
             while(j<end && j-q<=153 && segment[j]>=32 && segment[j]<=126) ++j;
-            if(j-q>=6 && j<end && !segment[j]) names.push_back(q);
+            // Shader techniques also carry the mc/ prefix. Their hash
+            // suffix and per-pass variants are not material entries.
+            if(j-q>=6 && j<end && !segment[j] && segment.substr(q,j-q).find('#')==string_view::npos)
+                names.push_back(q);
         }
-        if(names.size()!=ids.size()) continue;
+        if(names.size()!=ids.size())return;
         for(size_t j=0;j<ids.size();j++) {
             size_t q=names[j],stop=segment.find('\0',q)+1;
             Material m;
             m.name=segment.substr(q+3,stop-q-4);
             uint64_t alias=0;
-            m.image=inlineColor(models,stop,j+1<names.size()?names[j+1]:end,
+            m.image=inlineColor(src,stop,j+1<names.size()?names[j+1]:end,
                                 uint8_t(segment[q-48]),images,alias,m);
             if(m.image>=0) m.match=Match::slot;
             else namedImage(m,images);
-            if(m.image<0 || m.name.find("signage")!=string::npos) colorConstants(m,models,stop);
+            if(m.image<0 || m.name.find("signage")!=string::npos) colorConstants(m,src,stop);
+            if(&src==&embedded)m.overlay=m.name.find("decal")!=string::npos || m.name.ends_with("_blend");
             materialIds[assetBase+16*ids[j]]=w.materials.size();
             aliases.push_back(alias);
             w.materials.push_back(std::move(m));
         }
+    };
+    for(size_t i=1;i<headers.size();++i)
+        bindMaterials(models,headers[i-1]+392,headers[i],slots[i-1]+1,slots[i]);
+    // Five additional models are serialized with the world materials.
+    // Their single surface library follows the rig inline. In particular
+    // *3 contains the facade immediately behind the alley transformer.
+    constexpr size_t extra[]={0x105e103d,0x105e5368,0x105e9228,0x10610a97,0x10612dd1};
+    constexpr unsigned extraSlots[]={0x6202,0x6208,0x620d,0x6220,0x6221};
+    map<uint64_t,size_t> inlineHeaders;
+    for(unsigned i=0;i<size(extra);i++) {
+        auto p=extra[i];
+        check(type(extraSlots[i])==4 && embedded.get<uint32_t>(p+64)==1 &&
+              embedded.view().substr(p+392-embedded.base,2)=="*"+to_string(i),"Unknown embedded model");
+        bindMaterials(embedded,i?extra[i-1]+392:0x105dffc0,p,i?extraSlots[i-1]+1:0x6200,extraSlots[i]);
+        auto ref=assetBase+16*extraSlots[i];
+        inlineHeaders[ref]=p;
+        modelsToLod[ref]=ref;
+        lodRecords[ref]=p+552;
     }
     // Only propagate a direct name match to the same shared slot when
     // all direct candidates agree. A variant guess must never propagate.
@@ -779,7 +829,8 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
         auto record=lodRecords.find(ref->second);
         if(record==lodRecords.end()) continue;
         auto [it,fresh]=cache.try_emplace(record->second);
-        if(fresh) it->second=decodeProp(w,models,record->second,packages,images);
+        auto local=inlineHeaders.find(ref->first);
+        if(fresh) it->second=decodeProp(w,local==inlineHeaders.end()?models:embedded,record->second,packages,images);
         auto& g=it->second;
         if(!g.count) continue;
         Transform t{vec(0),vec(12),vec(24),vec(36)};
@@ -809,12 +860,13 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
         auto [group,create]=parts.try_emplace(ref->first);
         if(create) {
             size_t j=lower_bound(slots.begin(),slots.end(),(ref->first-assetBase)/16)-slots.begin();
-            if(j+1<headers.size()){
-                auto keys=bindings(models,headers[j],headers[j+1],g.counts.size());
-                for(auto key:keys) {
-                    auto id=materialIds.find(key);
-                    group->second.push_back(id==materialIds.end()?g.material:id->second);
-                }
+            vector<uint64_t> keys;
+            if(local!=inlineHeaders.end())
+                keys=bindings(embedded,local->second,local->second+0x4000,g.counts.size());
+            else if(j+1<headers.size())keys=bindings(models,headers[j],headers[j+1],g.counts.size());
+            for(auto key:keys) {
+                auto id=materialIds.find(key);
+                group->second.push_back(id==materialIds.end()?g.material:id->second);
             }
         }
         auto& list=group->second;
@@ -882,6 +934,7 @@ void beastModels(World& w,const Region& arms,const Region& orb,const Region& gar
     for(unsigned i=0;i<imageCount;++i) {
         const auto& name=catalog.imageName(i);
         if(!name.starts_with("i_wpn_t7_zmb_zod_tentacle_") && !name.starts_with("i_mtl_p7_zm_zod_") &&
+           !name.starts_with("i_t7_") && !name.starts_with("i_mtl_p7_cai_abdeen_fence") &&
            !name.starts_with("i_mlt_p7_zm_zod_beast_gargoyle"))continue;
         auto [it,fresh]=images.emplace(name,i);
         if(!fresh && catalog.imagePixels(it->second)<65536 && catalog.imagePixels(it->second)<catalog.imagePixels(i))
@@ -906,6 +959,34 @@ void beastModels(World& w,const Region& arms,const Region& orb,const Region& gar
         int ambient=images.at("i_wpn_t7_zmb_zod_tentacle_ambient_c");
         int tip=images.at(i?"i_wpn_t7_zmb_zod_tentacle_electric_c":"i_wpn_t7_zmb_zod_tentacle_claw_c");
         m.images={tip,ambient,tip,tip};
+    }
+    w.stairRig.names=w.grillRig.names=w.bloodhound.names;
+    appendRig(w.stairRig,boxes,0x8366219,"p7_fxanim_zm_zod_mechanical_stairs_mod",73);
+    appendRig(w.grillRig,boxes,0x8393b4c,"p7_fxanim_zm_zod_gate_scissor_short_mod",104);
+    mesh(w.staircase,boxes,0x836744d,"p7_fxanim_zm_zod_mechanical_stairs_lod0",true);
+    mesh(w.stairClip,boxes,0x838235b,"p7_fxanim_zm_zod_mechanical_stairs_col",true);
+    mesh(w.grill,boxes,0x8395503,"p7_fxanim_zm_zod_gate_scissor_short_lod",true);
+    check(w.staircase.counts.size()==12 && w.grill.counts.size()==3,"Unknown stair assembly");
+    w.grill.images=w.gate.images;
+    // LOD material aliases at 0x837bd77 refer to the frame, masonry,
+    // moving sections and handrail in this order.
+    constexpr const char* stairImages[]={
+        "i_t7_micro_dusty_01_c","i_mtl_p7_zm_zod_crane_scrollwork_01_oxidized_c",
+        "i_mtl_p7_cai_abdeen_fence_post_m","i_t7_metal_copper_oxidized_02_c",
+        "i_t7_plaster_smooth_dirty_01_c","i_t7_concrete_bunker_layered_02_c",
+        "i_t7_concrete_worn_painted_gray_c","i_t7_metal_rust_01_c",
+        "i_mtl_p7_zm_zod_mechanical_stairs_gears_o","i_mtl_p7_zm_zod_mechanical_stairs_sheild_o",
+        "i_mtl_p7_zm_zod_mechanical_stairs_parts_o","i_mtl_p7_zm_zod_handrail_canals_m"};
+    constexpr size_t stairColors[]={0x834f21e,0x834ff7e,0x8350f40,0x8351fcf,0x8352b9b,0x8353976,
+                                    0x8354753,0x8355523,0x835630e,0x8357627,0x8358936,0x8359a55};
+    for(unsigned i=0;i<w.stairMaterials.size();i++) {
+        auto& mat=w.stairMaterials[i];
+        colorConstants(mat,boxes,stairColors[i]-boxes.base);
+        int id=images.at(stairImages[i]);
+        if(i==2 || i==11)mat.mask=id;
+        else if(i>=8 && i<=10)mat.occlusion=id;
+        else mat.image=id;
+        w.staircase.images.push_back(id);
     }
     w.boxRig.names=w.bloodhound.names;
     appendRig(w.boxRig,boxes,0x8445866,"p7_zm_zod_power_box_yellow",3);
@@ -1030,12 +1111,12 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region viewTracks(0x7cb8400,0x7cc3b6f);
     Region revive(0x4d82000,0x4d82800);
     Region power(0x4f5c800,0x4f77800);
-    Region gargoyle(0xc79bc00,0xc79ce00),boxes(0x8439000,0x8450000);
+    Region gargoyle(0xc79bc00,0xc79ce00),boxes(0x834f000,0x8450000),grill(0x5cc4900,0x5cca000);
     Region hookIcon(0x57d5300,0x57d64d8);
     Region arms(0x5416700,0x5605000),orb(0xc602800,0xc604000),keyIdle(0x6e96d00,0x6e97200);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes,&grill}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -1102,11 +1183,12 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     world.fixedSurfaces=world.surfaces.size();
     mesh.data.clear();
     mesh.data.shrink_to_fit();
-    placeProps(world,dir,models,placements,packages,imageCount,aliases);
+    placeProps(world,dir,models,metadata,placements,packages,imageCount,aliases);
     placeRevive(world,revive,packages,imageCount);
     powerModels(world,power,packages,imageCount);
     beastModels(world,arms,orb,gargoyle,boxes,packages,imageCount);
     world.boxRig.tracks=std::move(boxes.data);
+    world.grillRig.tracks=std::move(grill.data);
     world.keyRig.tracks=std::move(keyIdle.data);
     world.beastRig[0].tracks=std::move(arms.data);
     loadBrushes(world,clip);

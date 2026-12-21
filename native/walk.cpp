@@ -42,6 +42,38 @@ struct Contact {Triangle tri;bool flat;};
 struct Walker::Impl {
     const World& w;
     unordered_map<uint64_t,vector<Ref>> grid;
+    unordered_map<uint64_t,vector<Ref>> stairGrid;
+    vector<Triangle> stairFaces;
+    void stairs(const vector<Vec>& pose,const set<string>& flags) {
+        cache=false;
+        stairFaces.clear();stairGrid.clear();
+        auto face=[&](Vec a,Vec b,Vec c) {
+            Ref r{unsigned(stairFaces.size()),~1u};
+            stairFaces.push_back({a,b,c});
+            int x0=cell(min({a[0],b[0],c[0]})-32),x1=cell(max({a[0],b[0],c[0]})+32);
+            int y0=cell(min({a[1],b[1],c[1]})-32),y1=cell(max({a[1],b[1],c[1]})+32);
+            for(int x=x0;x<=x1;x++)for(int y=y0;y<=y1;y++)stairGrid[key(x,y)].push_back(r);
+        };
+        auto transform=[](const World::Placement& t,Vec v)->Vec {
+            float c=cos(t.yaw),s=sin(t.yaw);
+            return {t.pos[0]+c*v[0]-s*v[1],t.pos[1]+s*v[0]+c*v[1],t.pos[2]+v[2]};
+        };
+        for(auto& [_,stair]:w.stairs) {
+            if(!flags.contains(stair.flag)) {
+                // Use the closed scissor gate's full span, including the
+                // gaps between bars. The animated treads are below ground.
+                for(auto& gate:stair.gates) {
+                    Vec a=transform(gate,{-64,0,-2}),b=transform(gate,{64,0,-2});
+                    Vec c=transform(gate,{64,0,56}),d=transform(gate,{-64,0,56});
+                    face(a,b,c);face(a,c,d);
+                }
+                continue;
+            }
+            auto& ids=w.stairClip.indices;
+            auto point=[&](size_t i){return transform(stair.base,pose.at(ids.at(i)));};
+            for(size_t i=0;i<ids.size();i+=3)face(point(i),point(i+1),point(i+2));
+        }
+    }
     // Large walls and sky-facing floors cover too many fine cells. Keep
     // them in 1024-unit buckets with the same apron as the 64-unit grid.
     unordered_map<uint64_t,vector<Ref>> coarse;
@@ -57,6 +89,8 @@ struct Walker::Impl {
     mutable vector<const Tile*> active;
     template<class F> void visit(int x,int y,F fn) const {
         auto k=key(x,y);
+        auto step=stairGrid.find(k);
+        if(step!=stairGrid.end())for(auto ref:step->second)fn(ref);
         auto it=grid.find(k);
         if(it!=grid.end())for(auto ref:it->second)fn(ref);
         auto large=coarse.find(key(int(floor(x/16.f)),int(floor(y/16.f))));
@@ -88,6 +122,7 @@ struct Walker::Impl {
             if(!broken || !w.keyCrate.contains(r.transform))fn(r);
     }
     vector<Triangle> brushFaces;
+    vector<bool> solidFace;
     vector<Contact> local;
     Vec pos{},spawn{},anchor{};
     float vz=0,remainder=0;
@@ -103,6 +138,7 @@ struct Walker::Impl {
     Triangle triangle(Ref ref) const {
         auto [i,t]=ref;
         if(t==~0u) return brushFaces[i];
+        if(t==~1u) return stairFaces[i];
         return {vertex(i,t),vertex(i+1,t),vertex(i+2,t)};
     }
     explicit Impl(const World& world):w(world) {
@@ -126,11 +162,14 @@ struct Walker::Impl {
                         tiles[key(x,y)].props.push_back(&s);
             } else for(unsigned i=s.first;i<s.first+s.count;i+=3) insert({i,0});
         }
+        bool solidBrush=true;
         auto face=[&](Vec a,Vec b,Vec c) {
+            solidFace.push_back(solidBrush);
             brushFaces.push_back({a,b,c});
             insert({unsigned(brushFaces.size()-1),~0u});
         };
         for(auto& brush:w.brushes) {
+            solidBrush=brush.solid;
             auto& r=brush.rim;
             auto top=[&](Vec v){v[2]=brush.hi[2];return v;};
             for(size_t i=0;i<r.size();i++) {
@@ -142,12 +181,14 @@ struct Walker::Impl {
             }
         }
     }
-    float trace(Vec start,Vec d,float range) const {
+    float trace(Vec start,Vec d,float range,bool shot=false) const {
         auto cross=[](Vec a,Vec b)->Vec {
             return {a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],det(a,b)};
         };
         auto dot=[](Vec a,Vec b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];};
         auto test=[&](Ref ref) {
+            // Player clip volumes constrain locomotion, not weapon traces.
+            if(shot && ref.transform==~0u && !solidFace[ref.index])return;
             auto [a,b,c]=triangle(ref);
             auto u=sub(b,a),v=sub(c,a),h=cross(d,v);
             float denom=dot(u,h);
@@ -274,6 +315,7 @@ Walker::~Walker()=default;
 void Walker::breakCrate(bool broken) {
     impl->broken=broken;impl->cache=false;
 }
+void Walker::stairs(const vector<Vec>& pose,const set<string>& flags){impl->stairs(pose,flags);}
 void Walker::reset(Vec p){impl->reset(p);}
 Vec Walker::feet() const{return impl->pos;}
 Vec Walker::eye() const{auto p=feet();p[2]+=60;return p;}
@@ -296,6 +338,7 @@ void Walker::pull(Vec p,bool landed) {
     impl->vz=impl->remainder=0;
 }
 float Walker::trace(Vec p,Vec d,float range) const{return impl->trace(p,d,range);}
+float Walker::shotTrace(Vec p,Vec d,float range) const{return impl->trace(p,d,range,true);}
 bool Walker::stand(Vec& p) {
     impl->refresh(p);
     auto q=p;

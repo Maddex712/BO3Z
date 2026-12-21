@@ -50,6 +50,7 @@ struct MapProgram {
         std::string signal,animation,startSound,loopSound;
     };
     std::vector<Transformer> switches;
+    std::map<std::string,size_t> stairSwitch;
     std::shared_ptr<const Bytes> transformerCode;
     bool shockBox(size_t index,float time,std::string weapon,int damage);
     struct Pickup {

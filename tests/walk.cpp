@@ -18,7 +18,11 @@ int main() try {
     box(w,{80,-150,0},{81,150,110});
     box(w,{-120,-25,0},{-45,25,12});
     box(w,{-30,60,78},{30,120,100});
+    box(w,{38,-120,0},{39,-80,110});
+    w.brushes.back().solid=false;
     Walker player(w);
+    near(player.trace({0,-100,60},{1,0,0},200),38,"player clip blocks movement");
+    near(player.shotTrace({0,-100,60},{1,0,0},200),80,"lightning stops at solid wall beyond player clip");
     near(player.feet()[2],0,"spawn");
     near(player.trace(player.eye(),{1,0,0},200),80,"bullet stops at wall");
     near(player.trace(player.eye(),{0,-1,0},200),200,"clear shot");

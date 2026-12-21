@@ -2,7 +2,9 @@
 
 Play solo Zombies with a native C++ runtime for Android ARM64 and Linux. BO3Z uses the map, models, animations and sounds from your own Steam installation of *Call of Duty: Black Ops III*. It runs offline and targets the AYN Thor.
 
-**This is a playable prototype.** Survive waves, earn points, buy the RK5 and Quick Revive, open gates, collect power-ups and use Beast Mode to power Quick Revive, reach the Summoning Key or grapple onto the Junction balcony. Electrical boxes respond to lightning, but only Quick Revive has a playable powered interaction. The full quest, rituals, the Mystery Box, special enemies and most perks are missing. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
+**This is a playable prototype.** Survive waves, earn points, buy the RK5, open gates and collect power-ups. Become the Beast to reach the Summoning Key, grapple onto the Junction balcony, power Quick Revive and open five mechanical staircases.
+
+The full quest, rituals, the Mystery Box, special enemies and most perks are missing. Other electrical boxes respond to shocks, but their connected devices are unfinished. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
 
 [Download source](https://github.com/Maddex712/BO3Z/archive/refs/heads/main.zip) · [Build guide](TESTING.md) · [Controls](#controls) · [First match](#first-match)
 
@@ -41,6 +43,8 @@ Click or press **Enter** to start. The desktop viewer also accepts a prepared `B
 **Summoning Key** — While you’re the Beast, melee the chained crate on the truck. Return to your body, walk back to the truck and interact with the floating key. You start with three transformations. Each lasts up to 25 seconds. You recover one charge per round and can use each basin once per round.
 
 **Junction grapple** — Cross the open gate as the Beast, turn back toward the alley and look up at the gargoyle beside the fire escape. Press **LT** or **right click** when the hook appears. If the pull cannot clear the railing, back away and try again.
+
+**Magician’s stairs** — From the balcony, climb both flights of the fire escape. Go through the magician’s room and follow the upper passage back toward Starting Alley. Shock the yellow box at the foot of the far steps. Return to your body, turn toward the back of the alley and wait for the metal steps to rise before climbing.
 
 **Practice** — Before starting, choose Junction, Canals, Waterfront, Footlight or Subway to play with gates open. Choose Starting Alley for normal gate prices.
 

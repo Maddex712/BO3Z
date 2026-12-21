@@ -393,6 +393,11 @@ Op decode(uint16_t op) {
     case 0xe3e:return Op::GetFloat;
     case 0x1df9:return Op::Wait;
     case 0x1ef8:return Op::Jump;
+    case 0x18df:return Op::IW_EvalLevelFieldVariable;
+    case 0x16a4:return Op::IsDefined;
+    case 0x1aa3:return Op::JumpOnTrue;
+    case 0x193:return Op::EmptyArray;
+    case 0xda4:return Op::IW_EvalLevelFieldVariableRef;
     // Transformer setup, damage monitor and Beast weapon filter.
     case 0x49f:case 0x3fa:case 0x45a:case 0xb17:return Op::SafeCreateLocalVariables;
     case 0x14e0:case 0x154b:case 0x1264:return Op::IW_GetLevel;
@@ -655,6 +660,9 @@ struct Machine {
                 aligned(4);ref=u(pc);pc+=4;break;
             case Op::IW_EvalLevelFieldVariable:
                 aligned(4);
+                if(symbol==0x680ab134 && u(pc)==0x7cf3398a && !districtArray) {
+                    pc+=4;stack.emplace_back(monostate{});break;
+                }
                 if(symbol==monitor && u(pc)==0xc1aa5253) {
                     // No online challenge callbacks in the offline match.
                     pc+=4;stack.emplace_back(Array::ByName);break;
@@ -764,7 +772,13 @@ struct Machine {
                 auto str=[&](int i){return get<string>(stack.at(i));};
                 auto num=[&](int i){return get<int>(stack.at(i));};
                 Value result=0;
-                if(boxes && level) {
+                if(symbol==0x680ab134 && f.space==0xde48615 && f.symbol==0xe83b9d25) {
+                    // The registration export associates the district on the
+                    // stair bundle with the script_int on a transformer.
+                    auto it=find_if(out.switches.begin(),out.switches.end(),[&](auto& s){return s.binding.circuit==num(1);});
+                    check(it!=out.switches.end() && out.stairSwitch.emplace(str(0),it-out.switches.begin()).second,
+                          "Unknown stair switch");
+                } else if(boxes && level) {
                     check(f.space==0xad23e503 && f.symbol==0x1ab5ebec && frame==1,"Unknown switch flag");
                     if(symbol==setup) {
                         check(out.initialized && (str(0)=="all_players_spawned" || str(0)=="zones_initialized"),
@@ -962,6 +976,9 @@ MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t ho
     power.run(Machine::setup);
     for(auto& box:out.switches)
         check(box.ready>=0 && box.interact==2 && box.damagePC && box.powerPC,"Unregistered switch");
+    Machine stairs(modules.at("scripts/zm/zm_zod_stairs.gsc").bytecode,out,out.serverFields);
+    stairs.run(0x680ab134);
+    check(out.stairSwitch.size()==6,"Incomplete stair switch registration");
     out.questCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_quest.gsc").bytecode));
     Machine quest(*out.questCode,out,out.serverFields);
     quest.run(0x8ac925ef,0,{},"@key");

@@ -26,7 +26,7 @@ struct Material {
     Vec secondary{1,1,1};
     int mask=-1,occlusion=-1,emission=-1;
 };
-struct Brush { Vec lo,hi; std::vector<Vec> rim; };
+struct Brush { Vec lo,hi; std::vector<Vec> rim; bool solid=true; };
 struct Skin {
     std::array<uint8_t,4> weights;
     std::array<uint16_t,4> joints;
@@ -77,7 +77,16 @@ struct World {
     std::vector<Box> boxes;
     std::vector<SwitchBinding> switches;
     std::array<Material,11> boxMaterials;
-    ViewModel boxRig;
+    ViewModel boxRig,stairRig,grillRig;
+    Model staircase,stairClip,grill;
+    std::array<Material,12> stairMaterials;
+    struct Placement {Vec pos{};float yaw=0;};
+    struct Stair {
+        std::string flag;
+        Placement base;
+        std::vector<Placement> gates;
+    };
+    std::map<std::string,Stair> stairs;
     struct Hook {Vec pos;float yaw;};
     std::vector<Hook> hooks;
     Texture hookIcon;

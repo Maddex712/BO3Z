@@ -57,7 +57,8 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
                 string name,size_t start,size_t delta,const Pose* rest=nullptr) {
     bool burst=rig.size()==125,beast=rest && (rig.size()==107 || rig.size()==75);
     bool box=rest && rig.size()==3;
-    bool key=rest && (rig.size()==41 || box);
+    bool stair=rest && (rig.size()==73 || rig.size()==104);
+    bool key=rest && (rig.size()==41 || box || stair);
     check((key || beast || rig.size()==(rest?(burst?125:126):105)) && start>=240 && start+name.size()<b.size() && string_view((char*)b.data()+start,name.size())==name,
           "Unsupported animation revision");
     auto u16=[&](size_t p){return read<uint16_t>(b,p);};
@@ -65,7 +66,9 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     auto n=read<array<uint16_t,10>>(b,start-200);
     auto last=u16(start-216);
     int channels=n[9];
-    check(n[1]==0 && n[3]==0 && (key?channels==(box?2:1):beast?(channels>=75 && channels<=194):channels==(rest?(burst?117:121):108)) && n[0]+n[2]+n[4]==channels &&
+    int expected=stair?int(rig.size())-1:key?(box?2:1):rest?(burst?117:121):108;
+    check(n[1]==0 && n[3]==(rig.size()==104?1:0) &&
+          (beast?(channels>=75 && channels<=194):channels==expected) && n[0]+n[2]+n[3]+n[4]==channels &&
           n[5]+n[6]+n[7]+n[8]==channels && last && last<512,"Unsupported XAnim tracks");
     size_t ids=start+name.size()+1;
     vector<int> mapped(channels,-1);
@@ -90,7 +93,9 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
             {"fly_38_shells_out",Cue::shellsOut},{"fly_38_shells_in",Cue::shellsIn},
             {"fly_38_cyclinder_close",Cue::close},{"fly_triton_mag_out",Cue::magOut},
             {"fly_triton_mag_in",Cue::burstLoad},{"fly_triton_slide_back",Cue::slideBack},
-            {"fly_triton_slide_forward",Cue::slideForward}
+            {"fly_triton_slide_forward",Cue::slideForward},
+            {"amb_zod_stairs_gate_latch",Cue::stairLatch},{"amb_zod_stairs_gate_left",Cue::stairLeft},
+            {"amb_zod_stairs_gate_right",Cue::stairRight},{"amb_zod_stairs_open",Cue::step0}
         };
         for(unsigned i=0;i<b.at(start-48);i++) {
             size_t event=ids+4*channels+16*i;
@@ -98,8 +103,10 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
             auto it=notify.find(names.at(u32(event+8)));
             if(it==notify.end())continue;
             float t=read<float>(b,event+4);
-            check(t>0 && t<=1,"Invalid XAnim sound timing");
-            clip.events.emplace_back(t,it->second);
+            check(t>=0 && t<=1,"Invalid XAnim sound timing");
+            auto cue=it->second;
+            if(cue==Cue::step0)cue=Cue(int(cue)+int(clip.events.size()%6));
+            clip.events.emplace_back(t,cue);
         }
     }
     if(rest) {
@@ -142,6 +149,10 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
                 pose[j].rotation=unit(a);
             });
             words+=count*8;
+        } else if(i<n[0]+n[2]+n[3]) {
+            Quat q=unit({0,0,halfFloat(u16(counts)),halfFloat(u16(counts+2))});
+            counts+=4;
+            if(j>=0)for(auto& pose:clip.frames)pose[j].rotation=q;
         } else {
             if(j>=0)for(auto& pose:clip.frames)pose[j].rotation=quat(counts);
             counts+=8;
@@ -300,11 +311,28 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
             grappleIn=clip("grapple_in",0x545f933);
         }
     }
+    auto& stair=world.stairRig;
+    auto& gate=world.grillRig;
+    stairsOpen=decodeClip(stair.rig,world.boxRig.tracks,stair.names,"p7_fxanim_zm_zod_mechanical_stairs_open_anim",
+                          0x838a9da-0x834f000,36,&stair.bind);
+    grillOpen=decodeClip(gate.rig,gate.tracks,gate.names,"p7_fxanim_zm_zod_gate_scissor_short_open_anim",
+                         0x5cc4b33-0x5cc4900,36,&gate.bind);
+    auto& clipMesh=world.stairClip;
+    for(size_t i=0;i<clipMesh.vertices.size();i++) {
+        auto& skin=clipMesh.skin.at(i);
+        Vec p{};
+        for(int k=0;k<4;k++)if(skin.weights[k]) {
+            auto& joint=stairsOpen.frames.back().at(skin.joints[k]);
+            auto v=rotate(joint.rotation,clipMesh.vertices[i].position);
+            for(int j=0;j<3;j++)p[j]+=(v[j]+joint.translation[j])*(skin.weights[k]/255.f);
+        }
+        stairFloor.push_back(p);
+    }
     auto& box=world.boxRig;
     boxStart=decodeClip(box.rig,box.tracks,box.names,"p7_fxanim_zm_zod_power_box_start_anim",
-                        0x844f959-0x8439000,36,&box.bind);
+                        0x844f959-0x834f000,36,&box.bind);
     boxIdle=decodeClip(box.rig,box.tracks,box.names,"p7_fxanim_zm_zod_power_box_idle_anim",
-                       0x844f6d3-0x8439000,36,&box.bind);
+                       0x844f6d3-0x834f000,36,&box.bind);
     auto& key=world.keyRig;
     keyIdle=decodeClip(key.rig,key.tracks,key.names,"p7_fxanim_zm_zod_summoning_key_idle_anim",
                        0x6e96eac-0x6e96d00,36,&key.bind);
@@ -407,6 +435,10 @@ vector<Sample> samples(int fd,int levelFd) {
     add(653,"grapple_retract.");
     add(665,"machine_start.");
     add(664,"machine_loop.");
+    add(893,"unlatch.");
+    add(885,"gate_left.");
+    add(886,"gate_right.");
+    for(int i=0;i<6;i++)add(887+i,"stair_open_0"+to_string(i)+".");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

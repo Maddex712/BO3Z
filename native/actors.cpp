@@ -120,7 +120,13 @@ void main(){
         color=vec4(brass*(.81+.74*diffuse)+spec+vec3(.31,.17,.48)*rim+vec3(.42,.22,.055)*flinch,1.);
         return;
     }
-    if(kind>=14) {
+    if(kind==18) {
+        // The mechanical assembly uses a single-channel occlusion atlas.
+        vec3 steel=albedo.rrr*(vec3(.28,.34,.41)+vec3(.43,.34,.25)*diffuse);
+        color=vec4(steel+spec*.18+rim*.05,1.);
+        return;
+    }
+    if(kind>=14 && kind<=17) {
         // Painted and bare metal use a layer mask. The dial, decals and
         // label are color textures. The pilot light has its own surface.
         if(kind==17) {
@@ -193,7 +199,7 @@ struct Buffer {
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
     Buffer bodies[2],heads[2],gun,hands,burst,gate;
-    Buffer tentacles[2],key,gargoyle,powerBox;
+    Buffer tentacles[2],key,gargoyle,powerBox,stairs,grill;
     map<string,Buffer> power;
     int metal=-1,chalk=-1;
     map<string,GLuint> ui;
@@ -232,13 +238,14 @@ struct Actors::Impl {
         glBindVertexArray(b.vao);
         unsigned first=0,glass=0;
         for(size_t i=0;i<b.m->counts.size();++i) {
-            if(surfaces && i==6) {
+            if(kind==14 && i==6) {
                 glass=first;first+=b.m->counts[i];continue;
             }
             int image=b.m->images[i];
             int part=kind==10 && (i==0 || i==6 || i==7)?11:kind==12 && i==1?13:kind;
             if(surfaces) {
-                part=i==8?16:i==0 || i==7 || i==10?15:14;
+                if(kind==18)part=surfaces[i].mask>=0?14:surfaces[i].occlusion>=0?18:15;
+                else part=i==8?16:i==0 || i==7 || i==10?15:14;
                 glUniform3fv(loc("baseTint"),1,surfaces[i].tint.data());
                 glUniform3fv(loc("layerTint"),1,surfaces[i].secondary.data());
             }
@@ -308,6 +315,8 @@ void main(){
     }
     impl->prepare(impl->hands,world.hands,catalog,110);
     impl->prepare(impl->gate,world.gate,catalog,0);
+    impl->prepare(impl->stairs,world.staircase,catalog,73);
+    impl->prepare(impl->grill,world.grill,catalog,104);
     impl->prepare(impl->gargoyle,world.gargoyle,catalog,0);
     impl->prepare(impl->powerBox,world.powerBox,catalog,3);
     for(auto& [name,model]:world.powerModels)impl->prepare(impl->power[name],model,catalog,0);
@@ -396,6 +405,22 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         for(auto& g:s.map.gates)if(s.closed(g)) {
             glUniform3fv(r.loc("origin"),1,g.pos.data());
             r.value("yaw",g.yaw);r.draw(r.gate,5);
+        }
+        for(auto& [name,route]:s.map.stairs) {
+            auto& base=route.base;
+            if(hypot(base.pos[0]-c.eye[0],base.pos[1]-c.eye[1])>1050)continue;
+            auto& box=s.scripts.switches.at(s.scripts.stairSwitch.at(name));
+            float age=box.light?s.elapsed-box.activated:0;
+            glUniform3fv(r.loc("origin"),1,base.pos.data());
+            r.value("yaw",base.yaw);
+            r.palette(assets.stairsOpen.sample(age/assets.stairsOpen.duration()),73);
+            r.draw(r.stairs,18,s.map.stairMaterials.data());
+            r.palette(assets.grillOpen.sample(age/assets.grillOpen.duration()),104);
+            for(auto& gate:route.gates) {
+                glUniform3fv(r.loc("origin"),1,gate.pos.data());
+                r.value("yaw",gate.yaw);
+                r.draw(r.grill,19);
+            }
         }
         for(size_t i=0;i<s.map.boxes.size();++i) {
             auto& box=s.map.boxes[i];
