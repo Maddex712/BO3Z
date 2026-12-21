@@ -54,6 +54,8 @@ in vec3 world;
 in vec3 surfaceNormal;
 uniform vec3 eye;
 uniform sampler2D baseMap;
+uniform sampler2D occlusionMap;
+uniform bool hasOcclusion;
 uniform int mode;
 uniform vec3 lamps[12];
 uniform vec4 energy[12];
@@ -99,6 +101,7 @@ void main(){
     if((mode==2 || mode==3) && albedo.a<.38)discard;
     float dist=length(view);
     vec3 light=vec3(.39,.48,.65)*(.90+.48*n.z);
+    if(hasOcclusion)light*=texture(occlusionMap,st).r;
     float sun=max(dot(n,normalize(vec3(-.32,.39,1.))),0.);
     if(sun>0.)light+=vec3(.46,.57,.77)*sun*daylight(world+n*1.6);
     light+=vec3(.17,.19,.27)*max(0.,dot(n,normalize(view)))/(1.+dist*dist/90000.);
@@ -226,7 +229,7 @@ struct Draw {
     bool cutout;
     Vec secondary;
     int layer;
-    GLuint emission=0;
+    GLuint emission=0,occlusion=0;
     bool neon=false,keyCrate=false;
 };
 }
@@ -234,7 +237,7 @@ struct Draw {
 unsigned sceneProgram(const char* vertex,const char* fragment){return program(vertex,fragment);}
 struct Scene::Impl {
     GLuint shader=0,vao=0,buffers[2]{};
-    map<int,GLuint> images;
+    map<pair<int,bool>,GLuint> images;
     vector<Draw> draws;
     bool broken=false;
     vector<Transform> transforms;
@@ -430,14 +433,21 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,w.indices.size()*sizeof(uint32_t),w.indices.data(),GL_STATIC_DRAW);
     glActiveTexture(GL_TEXTURE0);
     r.fixtures=w.lights;
-    auto upload=[&](int image)->GLuint {
+    auto upload=[&](int image,bool scalar=false)->GLuint {
         if(image<0)return 0;
-        auto [it,fresh]=r.images.emplace(image,0);
+        auto [it,fresh]=r.images.try_emplace(make_pair(image,scalar),0);
         if(fresh) {
             auto t=catalog.image(image);
             glGenTextures(1,&it->second);
             glBindTexture(GL_TEXTURE_2D,it->second);
-            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,t.width,t.height,0,GL_RGBA,GL_UNSIGNED_BYTE,t.rgba.data());
+            // The mask and occlusion passes sample only red. Keep these
+            // textures single-channel, including their mip chains.
+            if(scalar) {
+                for(size_t i=0;i<t.rgba.size()/4;++i)t.rgba[i]=t.rgba[4*i];
+                glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_R8,t.width,t.height,0,GL_RED,GL_UNSIGNED_BYTE,t.rgba.data());
+                glPixelStorei(GL_UNPACK_ALIGNMENT,4);
+            } else glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,t.width,t.height,0,GL_RGBA,GL_UNSIGNED_BYTE,t.rgba.data());
             glGenerateMipmap(GL_TEXTURE_2D);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -450,7 +460,7 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
         if(m.hidden || (m.overlay && m.image<0)) continue;
         int layer=m.image>=0?1:m.mask>=0?4:m.occlusion>=0?5:0;
         int image=layer==4?m.mask:layer==5?m.occlusion:m.image;
-        GLuint tex=upload(image);
+        GLuint tex=upload(image,layer==4 || layer==5);
         const auto& model=s.object==~0u?m.name:w.materials[s.object].name;
         bool on=!m.name.ends_with("_off") && model.find("broken")==string::npos;
         bool glass=m.name.find("_glass")!=string::npos &&
@@ -460,6 +470,7 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
         bool cutout=model.find("foliage")!=string::npos || model.find("grass_")!=string::npos;
         Draw d{{},{},s.first,s.count,tex,m.overlay,s.transform,bulb,m.tint,cutout,m.secondary,layer};
         d.keyCrate=w.keyCrate.contains(s.transform);
+        if(layer!=5)d.occlusion=upload(m.occlusion,true);
         if(on)d.emission=upload(m.emission);
         d.neon=m.name.find("signage_neon")!=string::npos;
         for(unsigned i=0;i<3;i++) {
@@ -523,6 +534,10 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
     }
     GLint emissive=loc("emissive");
     glUniform1i(loc("emissionMap"),3);
+    glUniform1i(loc("occlusionMap"),1);
+    GLint hasOcclusion=loc("hasOcclusion");
+    glUniform1i(hasOcclusion,0);
+    GLuint lastOcclusion=0;
     GLint tint=loc("tint"),secondary=loc("secondary");
     int previousLamp=-1;
     const float cx=cos(c.yaw),sx=sin(c.yaw),cy=cos(c.pitch),sy=sin(c.pitch);
@@ -558,6 +573,16 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
         }
         if(!visible) continue;
         glUniform3fv(tint,1,d.tint.data());
+        GLuint occlusion=textured?d.occlusion:0;
+        if(occlusion!=lastOcclusion) {
+            glUniform1i(hasOcclusion,occlusion!=0);
+            if(occlusion) {
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D,occlusion);
+                glActiveTexture(GL_TEXTURE0);
+            }
+            lastOcclusion=occlusion;
+        }
         if(d.layer==4)glUniform3fv(secondary,1,d.secondary.data());
         int source=d.emission && textured?(d.neon?2:3):int(d.lamp);
         if(source>=2) {

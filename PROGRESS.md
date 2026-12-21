@@ -1,5 +1,13 @@
 # Progress log
 
+## 2026-12-20 • Truck bed and ambient shading
+
+The truck's rain decal covered the bed with an opaque surface. The loader now treats the rain shell as an overlay and skips it when there is no usable color map. This removes 10,332 extra triangle instances from the opaque pass across the map. The rain effect itself still needs a shader.
+
+The renderer now samples 119 additional occlusion maps alongside the base color or mask. These affect ambient light and leave direct lamps alone. Mask and occlusion textures use one channel on the GPU. The loader also preserves secondary tints when it resolves a mask by name. Android and desktop both completed the key pickup with these changes. Some materials, including the truck's wooden side boards, still lack detail.
+
+The current animation count is 19 distinct source clips. Both Beast arms share the raise, sprint and lunge clips. The Android startup log now reports the loaded HUD and scene texture counts.
+
 ## 2026-12-20 • Beast Mode and the Summoning Key
 
 **The opening alley quest now works on desktop and in the PC Android emulator.** The player can transform at the basin, smash the chained crate on the truck, return to the starting spot and collect the Summoning Key. The Android gamepad run ended with 100 HP, two charges and 8/32 ammo.

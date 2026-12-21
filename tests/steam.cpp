@@ -234,8 +234,11 @@ int main(int argc,char** argv) try {
             geometry.add(w.vertices);
             unsigned matches[4]{};
             unsigned neon=0,fixtures=0;
-            bool basin=false,teak=false;
+            bool basin=false,teak=false,rainShell=false,truckShading=false;
             for(auto& m:w.materials) {
+                if(m.name.starts_with("veh_t7_zmb_1931_flatebed_rain_decal"))rainShell=m.overlay;
+                if(m.name=="mtl_veh_t7_zmb_1931_pickup_fenders_rusty")
+                    truckShading=m.mask>=0 && m.occlusion>=0 && m.secondary!=t7::Vec{1,1,1};
                 if(m.emission>=0) {
                     if(m.name.ends_with("_off"))throw runtime_error("Inactive fixture is glowing");
                     if(m.name.find("signage_neon")!=string::npos)++neon;
@@ -247,6 +250,7 @@ int main(int argc,char** argv) try {
                    catalog.imageName(m.image)=="i_t7_wood_planks_weatherd_teak_c")teak=true;
             }
             if(!neon || !fixtures || !basin || !teak)throw runtime_error("Missing map lighting or color maps");
+            if(!rainShell || !truckShading)throw runtime_error("Missing flatbed material layers");
             for(auto& m:w.materials) ++matches[unsigned(m.match)];
             geometry.add(w.transforms);
             for(auto& brush:w.brushes) geometry.add(brush.rim);

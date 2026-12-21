@@ -34,13 +34,13 @@ struct Runtime {
         assets=make_unique<Retail>(world,zombies,ui);
         player=make_unique<Walker>(world);
         game=make_unique<Solo>(*player,world,*assets);
-        logInfo("Loaded Shadows of Evil, 12 XAnim clips and 23 HUD images");
+        logInfo(("Loaded Shadows of Evil animations and "+to_string(assets->hud.size())+" HUD images").c_str());
     }
     void graphics() {
         actors.reset();scene.reset();
         scene=make_unique<Scene>(world,catalog);
         actors=make_unique<Actors>(world,catalog,*assets);
-        logInfo("GLES scene and actors ready");
+        logInfo(("GLES scene and actors ready, "+to_string(scene->textures())+" scene textures").c_str());
     }
 };
 Runtime& session(jlong id) {

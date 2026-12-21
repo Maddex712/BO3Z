@@ -25,13 +25,13 @@ The map, characters, weapons, animations, HUD images, typeface and sound clips c
 | Quick Revive | Walk to the machine in the starting alley, face it and press E or X with 500 points. Automatic recovery passed on desktop and Android in the PC emulator |
 | Movement | Jumped and landed at all four spawns, tested 16 walking routes and checked stops at the wall, storefront and truck |
 | Props | 59,063 of 63,640 map placements passed the current checks. Nearby detailed prop collision is cached in tiles |
-| Materials and lighting | 1,364 scene textures, including masks and emission maps for neon, windows and fixtures. Shadows follow the player. Light sources include street fixtures and 113 map light or effect positions |
+| Materials and lighting | 1,483 scene textures. Original occlusion maps shade materials alongside color or mask textures. Shadows follow the player. Light sources include street fixtures and 113 map light or effect positions |
 | Package lookup | All 218,992 primary XPAK references resolved across the 10 installed maps |
 | Graphics | 30 sampled texture draws checked against decoded pixels and 30 rigid mesh samples drawn at two angles on desktop GLES |
 | Scripts | Startup executes 2,076 instructions. The interpreter also runs the Beast charge and mana functions and key reveal during play. All three district waits resume in PC tests |
 | ARM64 | The Android NDK CPU test under QEMU matched the desktop counts and sampled data fingerprints |
 | Android | The x86_64 PC emulator opened the local folder, loaded Junction and ran solo gameplay with Android gamepad key events |
-| Animation and sound | Twenty XAnim clips drive enemies, first-person weapons, Beast arms and the key. The mixer reads FLAC clips from the common and map banks and uses animation events for reload sounds |
+| Animation and sound | 19 distinct XAnim clips drive enemies, first-person weapons, Beast arms and the key. The mixer reads FLAC clips from the common and map banks and uses animation events for reload sounds |
 
 ## Next milestone
 

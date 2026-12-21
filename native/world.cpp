@@ -206,7 +206,9 @@ void colorConstants(Material& m,const Region& r,size_t start) {
     for(auto v:tint) if(!isfinite(v) || v<0 || v>1) return;
     if(max({tint[0],tint[1],tint[2]})<.003f) return;
     for(int j=0;j<3;j++) m.tint[j]=sqrt(max(.009f,tint[j]));
-    if(m.mask>=0 && m.image<0) {
+    // A mask may be resolved by name later, after the shared references.
+    // Preserve both tints even when the inline mask slot was an alias.
+    if(m.image<0) {
         m.secondary=m.tint;
         Vec layer=r.get<Vec>(r.base+start+280);
         for(auto x:layer)if(!isfinite(x) || x<0 || x>1)return;
@@ -522,6 +524,9 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
     }
     Material m;
     m.name=name.substr(0,name.rfind("_lod"));
+    // The rain shell sits on top of the truck bed. With no colour
+    // binding it must not write opaque depth or cast another shadow.
+    m.overlay=m.name.find("_rain_decal")!=string::npos;
     // A model can use a single atlas across multiple mesh parts. Keep
     // explicit part bindings ahead of these model-level fallbacks.
     for(auto prefix:{"i_mtl_","i_mlt_","i_"}) {
