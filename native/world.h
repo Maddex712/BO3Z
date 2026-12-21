@@ -23,6 +23,8 @@ struct Material {
     Match match=Match::none;
     bool overlay=false,hidden=false;
     Vec tint{1,1,1};
+    Vec secondary{1,1,1};
+    int mask=-1,occlusion=-1,emission=-1;
 };
 struct Brush { Vec lo,hi; std::vector<Vec> rim; };
 struct Skin {
@@ -51,7 +53,15 @@ struct ViewModel {
     Bytes tracks;
     std::vector<std::string> names;
 };
+struct ZonePoint {std::string name; Vec pos;};
+struct Light {Vec pos,color;float radius;};
+struct Gate {std::string flag,target; Vec pos; int cost; float yaw=0;};
 struct World {
+    MapProgram program;
+    std::vector<std::string> districts;
+    std::vector<ZonePoint> volumes,spawnLocations;
+    std::vector<Gate> gates;
+    std::vector<Light> lights;
     std::vector<Joint> rig;
     ViewModel bloodhound,rk5;
     std::vector<WorldVertex> vertices;
@@ -62,7 +72,7 @@ struct World {
     std::vector<Vec> entrances;
     std::array<Model,2> bodies,heads;
     Model revolver,hands;
-    Model burst;
+    Model burst,gate;
     Vec wallBuy{};
     int chalk=-1;
     int metal=-1;

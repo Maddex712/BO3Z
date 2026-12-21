@@ -15,11 +15,11 @@ fi
 cd "$(dirname "$0")/.."
 out="$PWD/../build/bo3z/linux"
 mkdir -p "$out"
-for file in tests/viewer.{cpp,sh} tests/{play,hud,sound}.h native/{zone,world,scene,walk,solo,actors,retail}.{cpp,h} third_party/bcdec.h third_party/lz4/lz4.{c,h}; do
+for file in tests/viewer.{cpp,sh} tests/{play,hud,sound}.h native/{zone,world,scene,walk,solo,actors,retail,scripts}.{cpp,h} third_party/bcdec.h third_party/lz4/lz4.{c,h}; do
     if [[ ! -x "$out/viewer" || "$file" -nt "$out/viewer" ]]; then
         gcc -O2 -c third_party/lz4/lz4.c -o "$out/view-lz4.o"
         g++ -std=c++20 -O2 -Wall -Wextra -Werror -isystem third_party -I native tests/viewer.cpp \
-            native/{zone,world,scene,walk,solo,actors,retail}.cpp "$out/view-lz4.o" -lz -lSDL2 -lSDL2_mixer -lpng -lGLESv2 \
+            native/{zone,world,scene,walk,solo,actors,retail,scripts}.cpp "$out/view-lz4.o" -lz -lSDL2 -lSDL2_mixer -lpng -lGLESv2 \
             $(pkg-config --cflags --libs freetype2) -o "$out/viewer"
         break
     fi

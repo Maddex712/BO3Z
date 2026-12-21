@@ -70,14 +70,18 @@ int main(int argc,char** argv) try {
     auto info=catalog.select("zm_zod");
     if(info.missing) throw runtime_error("Missing shared zm_zod XPAK objects");
     auto world=t7::loadZod(File(zone/"zm_zod.ff").fd,catalog,info.images);
+    world.program=t7::bootZod(File(zone/"zm_zod_patch.ff").fd,world.districts);
+    cout<<world.program.waits.size()<<" district threads waiting, "<<world.lights.size()<<" map lights"<<endl;
+    cout<<"Zod script instructions "<<world.program.instructions<<", links "<<world.program.links.size()
+        <<", gates "<<world.gates.size()<<", areas "<<world.volumes.size()<<", entrances "<<world.spawnLocations.size()<<endl;
     uint64_t total=0,texturedArea=0;
     for(const auto& s:world.surfaces) {
         const auto& m=world.materials.at(s.material);
         if(m.hidden || (m.overlay && m.image<0)) continue;
         total+=s.count/3;
-        if(m.image>=0) texturedArea+=s.count/3;
+        if(m.image>=0 || m.mask>=0 || m.occlusion>=0) texturedArea+=s.count/3;
     }
-    cout<<"Texture bindings on "<<texturedArea<<"/"<<total<<" drawable triangle instances"<<endl;
+    cout<<"Color, mask or occlusion bindings on "<<texturedArea<<"/"<<total<<" drawable triangle instances"<<endl;
     t7::Walker walker(world);
     cout<<world.brushes.size()<<" solid prisms"<<endl;
     if(batch && string_view(argv[2])=="--walk-test") {
@@ -111,7 +115,7 @@ int main(int argc,char** argv) try {
             throw runtime_error("Unexpected slide or stop at the truck");
         return 0;
     }
-    cout<<world.placed<<"/"<<world.nearby<<" nearby props, "<<world.vertices.size()<<" vertices"<<endl;
+    cout<<world.placed<<"/"<<world.nearby<<" map props, "<<world.vertices.size()<<" vertices"<<endl;
     Display display(batch);
     t7::Scene scene(world,catalog);
     cout<<scene.textures()<<" textures uploaded"<<endl;
@@ -239,6 +243,9 @@ int main(int argc,char** argv) try {
                     match.pause();mouse();continue;
                 }
                 if(match.screen!=Screen::playing) {
+                    if(key && match.screen!=Screen::paused &&
+                       (e.key.keysym.sym==SDLK_LEFT || e.key.keysym.sym==SDLK_RIGHT))
+                        game.selectDistrict((game.district+(e.key.keysym.sym==SDLK_LEFT?5:1))%6);
                     if((left && match.screen!=Screen::dead) || (key && e.key.keysym.sym==SDLK_RETURN)) {
                         match.start();mouse();
                     }

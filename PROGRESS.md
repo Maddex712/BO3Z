@@ -1,5 +1,15 @@
 # Progress log
 
+## 2026-12-20 • Map startup scripts and district play
+
+**The solo test walks from the starting alley through Junction into Canals.** The game no longer sends the player back to the alley after four seconds. The two gates use the map's interaction points, costs, scissor gate mesh and connection flags. The test checks that the first gate stays closed at 500 points, then grants the exact prices of 750 and 1,000 points to isolate each purchase from scoring. A separate combat run reached round 3 with 14 kills.
+
+- A bounded interpreter runs selected GSC and CSC exports from the player's map patch. It handles local variables, entity lookups, array iteration, branches and a subset of function and thread calls. The run executed 1,817 instructions, registered 159 directed links and 23 trigger pairs, enumerated four district entities and reached three gate waits. Startup signals zone readiness through a native binding. Gate purchases update the native graph. The VM records the waits but cannot resume those threads yet. The [PC v1c opcode reference](https://github.com/ate47/atian-cod-tools/blob/main/src/core/acts/tools/gsc/opcodes/gsc_opcodes_t7_1c.hpp) helped identify instructions.
+- Read 62 player volumes, 119 spawn markers and 15 door triggers. The local navigation grid follows the player. Practice starts use nearby connected floors with gates open. Movement and enemy attacks passed at Junction, Canals, Waterfront, Footlight and Subway. These starts do not establish continuous access to every area.
+- Expanded prop coverage to 59,063 of 63,640 placements. Collision caches detailed nearby props in tiles. A large origin-relative brush created a false wall across Junction. The loader excludes the inferred inline model range from static collision until those models have entity transforms. Some objects still lack collision.
+- Added mask blending, occlusion shading, brick variants, 45 materials with neon emission maps and fixture glass lighting. The renderer refreshes nearby lights and shadows as the player moves. It reads eight omni lights and 105 candle or fire positions. Exposure, effect light intensity and falloff remain approximate. About 87% of drawable triangle instances have a color, mask or occlusion binding. This metric includes inferred variants and does not measure visual correctness.
+- Built signed ARM64 and x86_64 APKs. In the PC Android emulator, gamepad input selected Junction and restarted in Canals after death. Enemies attacked in both. No physical device was used. Existing prepared folders need the matching Steam `zm_zod_patch.ff`.
+
 ## 2026-12-20 • Android solo and original Steam animations
 
 **The Android launcher now opens solo Shadows of Evil.** The ARM64 and x86_64 APKs use the same C++ simulation and renderer. [Build, local game preparation and controls](TESTING.md#android-builds-on-windows)

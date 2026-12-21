@@ -53,7 +53,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private GLSurfaceView view;
     private Overlay overlay;
     private final Controls controls=new Controls();
-    private final int[] state=new int[15],previous=new int[15];
+    private final int[] state=new int[16],previous=new int[16];
     private long clock;
     private int width,height;
     private volatile boolean failed,background;
@@ -122,7 +122,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             try {
                 Map<String,Uri> index=files(root,DocumentsContract.getTreeDocumentId(root));
                 ArrayList<String> names=new ArrayList<>();
-                for(String name:new String[]{"zm_zod.ff","core_common.ff","zm_common.ff","en_core_ui.ff"}){
+                for(String name:new String[]{"zm_zod.ff","core_common.ff","zm_common.ff","en_core_ui.ff","zm_zod_patch.ff"}){
                     descriptors.add(file(index,name));names.add(name);
                 }
                 for(String name:index.keySet())if(name.endsWith(".xpak")){
@@ -265,8 +265,8 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             case KeyEvent.KEYCODE_BUTTON_L2:bit=8;break;
             case KeyEvent.KEYCODE_BUTTON_R1:case KeyEvent.KEYCODE_E:bit=64;break;
             case KeyEvent.KEYCODE_BUTTON_L1:case KeyEvent.KEYCODE_DPAD_UP:bit=1024;break;
-            case KeyEvent.KEYCODE_DPAD_LEFT:case KeyEvent.KEYCODE_A:bit=16384;break;
-            case KeyEvent.KEYCODE_DPAD_RIGHT:case KeyEvent.KEYCODE_D:bit=8192;break;
+            case KeyEvent.KEYCODE_DPAD_LEFT:case KeyEvent.KEYCODE_A:bit=overlay.values[0]==1?16384:32768;break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:case KeyEvent.KEYCODE_D:bit=overlay.values[0]==1?8192:65536;break;
             case KeyEvent.KEYCODE_W:bit=2048;break;
             case KeyEvent.KEYCODE_S:bit=4096;break;
             case KeyEvent.KEYCODE_R:bit=16;break;
@@ -290,7 +290,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     }
     private final class Overlay extends View {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        volatile int[] values=new int[15];
+        volatile int[] values=new int[16];
         Overlay(Typeface f){super(Play.this);values[0]=-1;p.setTypeface(f);p.setShadowLayer(4,1,2,0xff000000);}
         void line(Canvas c,String text,float x,float y,float size,int color){
             p.setTextSize(size);p.setColor(color);c.drawText(text,x,y,p);
@@ -311,6 +311,10 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
                     "LT  AIM      RT  FIRE      X  RELOAD / BUY      Y  SWITCH",w/2,h/2,27,white);
                 line(c,"A  JUMP      B  MELEE      L3  SPRINT      LB  AMMO",w/2,h/2+42,25,white);
                 line(c,v[0]==2?"START   RESUME":v[0]==3?"START   PLAY AGAIN":"START   SOLO",w/2,h/2+130,36,gold);
+                if(v[0]==0 || v[0]==3){
+                    String[] names={"STARTING ALLEY","JUNCTION","CANALS","WATERFRONT","FOOTLIGHT","SUBWAY"};
+                    line(c,"D-PAD LEFT / RIGHT    "+names[v[15]]+(v[15]>0?"    PRACTICE":""),w/2,h-60,22,gold);
+                }
                 line(c,"SELECT   CHANGE FOLDER",w/2,h-22,18,white);
                 return;
             }
@@ -320,7 +324,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             line(c,""+v[5],w-49,h-46,28,white);
             line(c,v[6]!=0?"RK5":"BLOODHOUND",w-99,h-106,21,gold);
             if(v[3]<100)line(c,""+v[3]+" HP",173,h-28,22,0xffff6a52);
-            String message=v[10]!=0?"RETURN TO THE ALLEY":v[8]==1?"X   RK5   500":v[8]==2?"X   RK5 AMMO   250":
+            String message=v[8]>2?"X   OPEN GATE   "+v[8]:v[8]==1?"X   RK5   500":v[8]==2?"X   RK5 AMMO   250":
                     v[9]!=0?"RELOADING":v[4]==0 && v[5]==0?"LB   AMMO   500":"";
             if(!message.isEmpty())line(c,message,w/2,h/2+96,24,gold);
         }

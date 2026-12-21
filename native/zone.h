@@ -6,6 +6,7 @@
 #include <functional>
 #include <span>
 #include <vector>
+#include <map>
 
 namespace t7 {
 using Bytes = std::vector<uint8_t>;
@@ -34,6 +35,23 @@ struct ProgramInfo { ScriptStats server, client; };
 // Caller retains fd. Only the patch's uncompressed block is live during each call.
 void streamPatch(int fd,const std::function<void(std::span<const uint8_t>)>& consume);
 void streamCore(int fd,const std::function<void(std::span<const uint8_t>)>& consume);
+struct ZoneLink {
+    std::string from,to,flag;
+    int enabled,sourceWeight,targetWeight;
+};
+struct MapProgram {
+    std::map<uint32_t,int> serverFields,clientFields;
+    std::vector<ZoneLink> links;
+    std::vector<std::pair<std::string,std::string>> triggers;
+    std::map<std::string,int> zones;
+    std::vector<std::string> initial;
+    unsigned instructions=0;
+    std::map<std::string,std::string> waits;
+    std::map<std::string,std::map<uint32_t,int>> districtFields;
+    bool initialized=false;
+};
+// Runs the map-local startup exports with native zone bindings.
+MapProgram bootZod(int mapPatchFd,const std::vector<std::string>& districts);
 class Scripts {
     struct Impl;
     std::unique_ptr<Impl> impl;

@@ -104,11 +104,13 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             quad(x-32,y-8,64,3,red,1);
             if(!lost) {
                 text("WASD   Move       SHIFT   Sprint       SPACE   Jump       V   Melee",x,y+37,22,cream,.5f);
-                text("LMB   Fire       RMB   Aim       R   Reload       B   Ammo       E   Wall buy       Q   Switch",x,y+70,22,cream,.5f);
+                text("LMB   Fire       RMB   Aim       R   Reload       B   Ammo       E   Buy / open       Q   Switch",x,y+70,22,cream,.5f);
             } else text("ROUND  "+to_string(s.round)+"      /      "+to_string(s.kills)+" KILLS      /      "+to_string(s.points)+" POINTS",
                         x,y+53,28,cream,.5f);
             text(ready?"CLICK TO START":lost?"ENTER TO PLAY AGAIN":"CLICK TO RESUME",x,y+135,32,gold,.5f);
-            text("TAB   Explore alley        ESC   Exit",x,height-36,20,cream,.5f);
+            if(ready || lost)text(string("LEFT / RIGHT    ")+s.districts[s.district]+
+                (s.district?"    PRACTICE":""),x,height-70,22,gold,.5f);
+            text("TAB   Explore map        ESC   Exit",x,height-36,20,cream,.5f);
         } else {
             float damage=max(s.hurt, max(0,60-s.health)*.008f);
             quad(0,0,width,165,0x940c07,damage,0,0,0,0,0,0);
@@ -125,7 +127,7 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.announcement>0 || s.nextRound>0)
                 text(s.nextRound>0?"ROUND CLEAR":"ROUND  "+to_string(s.round),x,85,35,cream,.5f,
                      min(1.f,max(s.announcement,s.nextRound)*2));
-            if(s.outside>0) text("RETURN TO THE ALLEY",x,133,25,red,.5f);
+            if(auto door=s.atGate())text("E   OPEN GATE  /  "+to_string(door->cost),x,y+116,24,gold,.5f);
             if(s.atWall())text(s.ownsBurst?"E   RK5 AMMO  /  250":"E   BUY RK5  /  500",x,y+116,24,gold,.5f);
             if(s.reload>0) {
                 quad(x-48,y+72,96,4,0,.64f);

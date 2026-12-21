@@ -2,6 +2,7 @@
 #include "scene.h"
 #include "walk.h"
 #include "retail.h"
+#include <set>
 
 namespace t7 {
 struct Input {
@@ -28,6 +29,13 @@ struct Solo {
     int capacity() const {return burst?15:8;}
     int stock() const {return burst?120:64;}
     bool atWall() const;
+    const World& map;
+    std::set<std::string> flags,activeZones;
+    int district=0;
+    static constexpr const char* districts[]={"STARTING ALLEY","JUNCTION","CANALS","WATERFRONT","FOOTLIGHT","SUBWAY"};
+    const Gate* atGate() const;
+    bool closed(const Gate& g) const {return !flags.contains(g.flag);}
+    void selectDistrict(int value);
     Solo(Walker&,const World&,const Retail&);
     Vec head(const Enemy&) const;
     void reset();
@@ -40,7 +48,14 @@ private:
     struct Cell { Vec p; std::vector<int> edges; int next=-1; };
     std::vector<Cell> cells;
     std::vector<Vec> doors;
-    Vec spawn;
+    Vec spawn,anchor{};
+    bool alley=true;
+    void buildAlley();
+    void startArea();
+    void rebuild();
+    void activate(const std::string& flag);
+    void entrances();
+    bool blocked(Vec a,Vec b) const;
     int serial=0,goal=-1;
     int otherMag=0,otherReserve=0,queued=0;
     void swapGun();

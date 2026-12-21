@@ -43,6 +43,45 @@ struct Walker::Impl {
     const World& w;
     unordered_map<uint64_t,vector<Ref>> grid;
     vector<Ref> wide;
+    // Index instance bounds once. Expand their triangles into collision
+    // cells only in the tiles visited by the player, AI or a shot trace.
+    struct Tile {
+        vector<const Surface*> props;
+        mutable unordered_map<uint64_t,vector<Ref>> cells;
+        mutable uint64_t last=0;
+    };
+    unordered_map<uint64_t,Tile> tiles;
+    mutable uint64_t serial=0;
+    mutable vector<const Tile*> active;
+    template<class F> void visit(int x,int y,F fn) const {
+        auto k=key(x,y);
+        auto it=grid.find(k);
+        if(it!=grid.end())for(auto ref:it->second)fn(ref);
+        int tx=int(floor(x/4.f)),ty=int(floor(y/4.f));
+        auto found=tiles.find(key(tx,ty));
+        if(found==tiles.end())return;
+        auto& tile=found->second;
+        if(!tile.last) {
+            if(active.size()>=64) {
+                auto old=min_element(active.begin(),active.end(),[](auto a,auto b){return a->last<b->last;});
+                (*old)->cells.clear();(*old)->last=0;
+                active.erase(old);
+            }
+            active.push_back(&tile);
+            for(auto s:tile.props)for(unsigned i=s->first;i<s->first+s->count;i+=3) {
+                Ref r{i,s->transform};
+                auto [a,b,c]=triangle(r);
+                int x0=max(tx*4,cell(min({a[0],b[0],c[0]})-32));
+                int y0=max(ty*4,cell(min({a[1],b[1],c[1]})-32));
+                int x1=min(tx*4+3,cell(max({a[0],b[0],c[0]})+32));
+                int y1=min(ty*4+3,cell(max({a[1],b[1],c[1]})+32));
+                for(int i=x0;i<=x1;i++)for(int j=y0;j<=y1;j++) tile.cells[key(i,j)].push_back(r);
+            }
+        }
+        tile.last=++serial;
+        auto props=tile.cells.find(k);
+        if(props!=tile.cells.end())for(auto r:props->second)fn(r);
+    }
     vector<Triangle> brushFaces;
     vector<Contact> local;
     Vec pos{},spawn{},anchor{};
@@ -71,7 +110,12 @@ struct Walker::Impl {
         };
         for(auto& s:w.surfaces) {
             if(!solid(w.materials.at(s.object==~0u?s.material:s.object))) continue;
-            for(unsigned i=s.first;i<s.first+s.count;i+=3) insert({i,s.transform});
+            if(s.transform) {
+                auto bucket=[](float v){return int(floor(v/256.f));};
+                for(int x=bucket(s.lo[0]-40);x<=bucket(s.hi[0]+40);x++)
+                    for(int y=bucket(s.lo[1]-40);y<=bucket(s.hi[1]+40);y++)
+                        tiles[key(x,y)].props.push_back(&s);
+            } else for(unsigned i=s.first;i<s.first+s.count;i+=3) insert({i,0});
         }
         auto face=[&](Vec a,Vec b,Vec c) {
             brushFaces.push_back({a,b,c});
@@ -116,8 +160,7 @@ struct Walker::Impl {
             auto k=key(cell(start[0]+d[0]*t),cell(start[1]+d[1]*t));
             if(t && previous==k) continue;
             previous=k;
-            auto it=grid.find(k);
-            if(it!=grid.end()) for(auto ref:it->second) test(ref);
+            visit(cell(start[0]+d[0]*t),cell(start[1]+d[1]*t),test);
         }
         return range;
     }
@@ -137,8 +180,7 @@ struct Walker::Impl {
             if(square(nx)+square(ny)+square(nz)<1e-10f) return;
             local.push_back({{a,b,c},square(nz)>=square(nx)+square(ny)});
         };
-        auto it=grid.find(key(cell(pos[0]),cell(pos[1])));
-        if(it!=grid.end()) for(auto ref:it->second) add(ref);
+        visit(cell(pos[0]),cell(pos[1]),add);
         for(auto ref:wide) add(ref);
     }
     // Sample the footprint, not just its center, at ledges and stair edges.

@@ -56,9 +56,11 @@ uniform vec3 eye;
 uniform sampler2D baseMap;
 uniform int mode;
 uniform vec3 lamps[12];
+uniform vec4 energy[12];
 uniform int lampCount;
-uniform bool emissive;
-uniform vec3 tint;
+uniform int emissive;
+uniform sampler2D emissionMap;
+uniform vec3 tint,secondary;
 uniform highp sampler2DShadow shadowMap;
 uniform vec3 center;
 out vec4 pixel;
@@ -89,8 +91,12 @@ void main(){
     vec3 n=normalize(surfaceNormal);
     if(dot(n,view)<0.)n=-n;
     vec4 albedo=mode==0?vec4(.41,.40,.39,1.):texture(baseMap,st);
-    albedo.rgb*=tint;
-    if(mode>=2 && albedo.a<.38)discard;
+    if(mode==4) {
+        float weight=albedo.r;
+        albedo=vec4(mix(tint,secondary,weight)*(.48+.32*weight),1.);
+    } else if(mode==5)albedo=vec4(tint*albedo.r,1.);
+    else albedo.rgb*=tint;
+    if((mode==2 || mode==3) && albedo.a<.38)discard;
     float dist=length(view);
     vec3 light=vec3(.39,.48,.65)*(.90+.48*n.z);
     float sun=max(dot(n,normalize(vec3(-.32,.39,1.))),0.);
@@ -99,13 +105,15 @@ void main(){
     for(int i=0;i<lampCount;i++){
         vec3 dir=lamps[i]-world;
         float r2=dot(dir,dir);
-        if(r2>144400. || dot(n,dir)<=0.)continue;
-        float attenuation=pow(clamp(1.-r2/144400.,0.,1.),2.)/(1.+r2/7200.);
+        float limit=energy[i].w*energy[i].w;
+        if(r2>limit || dot(n,dir)<=0.)continue;
+        float attenuation=pow(clamp(1.-r2/limit,0.,1.),2.)/(1.+r2/7200.);
         float shade=lampVisibility(i,n*.9-dir);
-        light+=vec3(4.2,2.32,1.04)*attenuation*dot(n,normalize(dir))*(.10+.90*shade);
+        light+=energy[i].rgb*attenuation*dot(n,normalize(dir))*(.10+.90*shade);
     }
     vec3 c=albedo.rgb*light;
-    if(emissive)c=vec3(1.,.86,.57);
+    if(emissive==1)c+=vec3(2.3,1.4,.58)*(.65+.35*albedo.r);
+    if(emissive==2)c+=texture(emissionMap,st).rgb*tint*3.;
     c=c/(1.+.33*c)*1.15;
     float haze=1.-exp(-.00040*dist);
     pixel=vec4(mix(c,vec3(.17,.235,.34),haze),1.);
@@ -195,6 +203,9 @@ struct Draw {
     bool lamp;
     Vec tint;
     bool cutout;
+    Vec secondary;
+    int layer;
+    GLuint emission=0;
 };
 }
 
@@ -204,9 +215,42 @@ struct Scene::Impl {
     map<int,GLuint> images;
     vector<Draw> draws;
     vector<Transform> transforms;
-    vector<Vec> lights;
+    vector<const Draw*> vicinity;
+    Vec visibleCenter{1e6f,1e6f,1e6f};
+    void collect(Vec eye) {
+        auto delta=eye;
+        for(int j=0;j<3;j++)delta[j]-=visibleCenter[j];
+        if(dot(delta,delta)<128*128)return;
+        visibleCenter=eye;
+        vicinity.clear();
+        for(auto& d:draws) {
+            Vec gap;
+            for(int j=0;j<3;j++)gap[j]=max(0.f,abs(d.center[j]-eye[j])-d.extent[j]);
+            float radius=d.transform?clamp(520.f+8.f*sqrt(dot(d.extent,d.extent)),650.f,1340.f):3450.f;
+            if(dot(gap,gap)<radius*radius)vicinity.push_back(&d);
+        }
+    }
+    vector<Light> lights,fixtures;
+    float positions[12][3]{},power[12][4]{};
+    void relight(Vec eye) {
+        center=eye;
+        lights=fixtures;
+        auto dist=[&](Vec p){for(int j=0;j<3;j++)p[j]-=eye[j];return dot(p,p);};
+        if(lights.size()>12) {
+            partial_sort(lights.begin(),lights.begin()+12,lights.end(),[&](const Light& a,const Light& b){
+                return dist(a.pos)-a.radius*a.radius<dist(b.pos)-b.radius*b.radius;
+            });
+            lights.resize(12);
+        }
+        for(unsigned i=0;i<lights.size();++i) {
+            copy_n(lights[i].pos.data(),3,positions[i]);
+            copy_n(lights[i].color.data(),3,power[i]);
+            power[i][3]=lights[i].radius;
+        }
+        shadows();
+    }
     // Depth atlas with six 192px views per street light and a directional
-    // projection below them. Bake once for static geometry near the alley.
+    // projection below them. Refresh the atlas as the player changes districts.
     GLuint atlas=0;
     Vec center{};
     void shadows() {
@@ -215,7 +259,7 @@ struct Scene::Impl {
         GLuint fb;
         glGenFramebuffers(1,&fb);
         glBindFramebuffer(GL_FRAMEBUFFER,fb);
-        glGenTextures(1,&atlas);
+        if(!atlas)glGenTextures(1,&atlas);
         glBindTexture(GL_TEXTURE_2D,atlas);
         glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,extent,extent*3,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
@@ -237,17 +281,27 @@ struct Scene::Impl {
         GLint basis=glGetUniformLocation(pass,"basis"),origin=glGetUniformLocation(pass,"origin");
         GLint lamp=glGetUniformLocation(pass,"lamp"),axis=glGetUniformLocation(pass,"face");
         for(int row=-1;row<int(lights.size());++row) {
-            auto pos=row<0?center:lights[row];
+            auto pos=row<0?center:lights[row].pos;
+            vector<const Draw*> casters;
+            for(auto& d:draws) {
+                if(d.overlay || d.lamp || d.cutout)continue;
+                float r=row<0?1500:lights[row].radius+4;
+                if(abs(d.center[0]-pos[0])>r+d.extent[0] || abs(d.center[1]-pos[1])>r+d.extent[1] ||
+                   abs(d.center[2]-pos[2])>r+d.extent[2])continue;
+                if(d.transform && dot(d.extent,d.extent)<(row<0?360:68))continue;
+                casters.push_back(&d);
+            }
             glUniform3fv(lamp,1,pos.data());
             for(int face=0;face<(row<0?1:6);face++) {
                 if(row<0) glViewport(0,extent*2,extent,extent);
                 else glViewport(face*side,row*side,side,side);
                 glUniform1i(axis,row<0?-1:face);
                 unsigned transform=~0u;
-                for(auto& d:draws) {
-                    if(d.overlay || d.lamp || d.cutout) continue;
+                for(auto draw:casters) {
+                    const auto& d=*draw;
                     Vec v;
                     for(int i=0;i<3;i++) v[i]=d.center[i]-pos[i];
+                    if(row<0 && (abs(v[0])>1700+d.extent[0] || abs(v[1])>1700+d.extent[1]))continue;
                     if(row>=0) {
                         int k=face/2;
                         float far=(face%2?-v[k]:v[k])+d.extent[k];
@@ -334,36 +388,50 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,r.buffers[1]);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,w.indices.size()*sizeof(uint32_t),w.indices.data(),GL_STATIC_DRAW);
     glActiveTexture(GL_TEXTURE0);
+    r.fixtures=w.lights;
+    auto upload=[&](int image)->GLuint {
+        if(image<0)return 0;
+        auto [it,fresh]=r.images.emplace(image,0);
+        if(fresh) {
+            auto t=catalog.image(image);
+            glGenTextures(1,&it->second);
+            glBindTexture(GL_TEXTURE_2D,it->second);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,t.width,t.height,0,GL_RGBA,GL_UNSIGNED_BYTE,t.rgba.data());
+            glGenerateMipmap(GL_TEXTURE_2D);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        }
+        return it->second;
+    };
     unsigned lastLight=0;
     for(auto& s:w.surfaces) {
         auto& m=w.materials.at(s.material);
         if(m.hidden || (m.overlay && m.image<0)) continue;
-        GLuint tex=0;
-        if(m.image>=0) {
-            auto [it,fresh]=r.images.emplace(m.image,0);
-            if(fresh) {
-                auto t=catalog.image(m.image);
-                glGenTextures(1,&it->second);
-                glBindTexture(GL_TEXTURE_2D,it->second);
-                glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,t.width,t.height,0,GL_RGBA,GL_UNSIGNED_BYTE,t.rgba.data());
-                glGenerateMipmap(GL_TEXTURE_2D);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-            }
-            tex=it->second;
-        }
+        int layer=m.image>=0?1:m.mask>=0?4:m.occlusion>=0?5:0;
+        int image=layer==4?m.mask:layer==5?m.occlusion:m.image;
+        GLuint tex=upload(image);
         const auto& model=s.object==~0u?m.name:w.materials[s.object].name;
-        bool bulb=model.find("light_bulb")!=string::npos;
+        bool on=!m.name.ends_with("_off") && model.find("broken")==string::npos;
+        bool glass=m.name.find("_glass")!=string::npos &&
+                   (model.find("lamppost")!=string::npos || model.find("light_hanging")!=string::npos ||
+                    model.find("light_sconce")!=string::npos || model.find("light_lamp_vintage")!=string::npos);
+        bool bulb=on && (glass || model.find("light_bulb")!=string::npos || m.name.ends_with("_bulb"));
         bool cutout=model.find("foliage")!=string::npos || model.find("grass_")!=string::npos;
-        Draw d{{},{},s.first,s.count,tex,m.overlay,s.transform,bulb,m.tint,cutout};
+        Draw d{{},{},s.first,s.count,tex,m.overlay,s.transform,bulb,m.tint,cutout,m.secondary,layer};
+        d.emission=upload(m.emission);
         for(unsigned i=0;i<3;i++) {
             d.center[i]=.5f*(s.lo[i]+s.hi[i]);
             d.extent[i]=.5f*(s.hi[i]-s.lo[i]);
         }
         r.draws.push_back(d);
-        if(s.transform!=lastLight && (bulb || model.find("light_fixture_led")!=string::npos ||
-            model.find("light_sconce")!=string::npos || model.find("light_hanging_vintage")!=string::npos)) {
-            r.lights.push_back(d.center);
+        // Plaza and vintage sconces have a single mesh without a separate
+        // glass material. Keep their emitters on the fixture itself.
+        bool sconce=model.find("light_sconce_plaza")!=string::npos ||
+                    model.find("light_sconce_vintage")!=string::npos;
+        if(s.transform!=lastLight && on && (bulb || sconce || model.find("light_fixture_led")!=string::npos)) {
+            auto pos=d.center;
+            if(glass)pos[2]=s.lo[2]-9;
+            r.fixtures.push_back({pos,{4.2f,2.32f,1.04f},380.f});
             lastLight=s.transform;
         }
     }
@@ -372,14 +440,7 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
     stable_sort(r.draws.begin(),r.draws.end(),[](const Draw& a,const Draw& b) {
         return tie(a.overlay,a.texture)<tie(b.overlay,b.texture);
     });
-    r.center=w.spawns.at(0);
-    auto distance=[&](Vec p){
-        for(int i=0;i<3;i++) p[i]-=r.center[i];
-        return dot(p,p);
-    };
-    stable_sort(r.lights.begin(),r.lights.end(),[&](Vec a,Vec b){return distance(a)<distance(b);});
-    if(r.lights.size()>12) r.lights.resize(12);
-    r.shadows();
+    r.relight(w.spawns.at(0));
 }
 Scene::~Scene()=default;
 size_t Scene::textures() const {return impl->images.size();}
@@ -387,6 +448,8 @@ size_t Scene::textures() const {return impl->images.size();}
 unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
                      const function<void(float,float)>& actors) {
     auto& r=*impl;
+    if(hypot(c.eye[0]-r.center[0],c.eye[1]-r.center[1])>520 || abs(c.eye[2]-r.center[2])>300)
+        r.relight(c.eye);
     r.resize(width,height);
     glViewport(0,0,width,height);
     glClearColor(.24f,.31f,.42f,1);
@@ -405,9 +468,13 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
     glActiveTexture(GL_TEXTURE0);
     int n=min<size_t>(12,r.lights.size());
     glUniform1i(loc("lampCount"),n);
-    if(n) glUniform3fv(loc("lamps[0]"),n,r.lights[0].data());
+    if(n) {
+        glUniform3fv(loc("lamps[0]"),n,r.positions[0]);
+        glUniform4fv(loc("energy[0]"),n,r.power[0]);
+    }
     GLint emissive=loc("emissive");
-    GLint tint=loc("tint");
+    glUniform1i(loc("emissionMap"),3);
+    GLint tint=loc("tint"),secondary=loc("secondary");
     int previousLamp=-1;
     const float cx=cos(c.yaw),sx=sin(c.yaw),cy=cos(c.pitch),sy=sin(c.pitch);
     Vec f{cx*cy,sx*cy,sy},right{sx,-cx,0},up{-cx*sy,-sx*sy,cy};
@@ -430,7 +497,9 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
     GLuint bound=~0u;
     int last=-1;
     unsigned tris=0;
-    for(auto& d:r.draws) {
+    r.collect(c.eye);
+    for(auto draw:r.vicinity) {
+        const auto& d=*draw;
         if(!textured && d.overlay) continue;
         Vec v;
         for(int i=0;i<3;i++) v[i]=d.center[i]-c.eye[i];
@@ -440,9 +509,16 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
         }
         if(!visible) continue;
         glUniform3fv(tint,1,d.tint.data());
-        if(previousLamp!=int(d.lamp)) {
-            glUniform1i(emissive,d.lamp);
-            previousLamp=d.lamp;
+        if(d.layer==4)glUniform3fv(secondary,1,d.secondary.data());
+        int source=d.emission && textured?2:int(d.lamp);
+        if(source==2) {
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D,d.emission);
+            glActiveTexture(GL_TEXTURE0);
+        }
+        if(previousLamp!=source) {
+            glUniform1i(emissive,source);
+            previousLamp=source;
         }
         if(transform!=d.transform) {
             transform=d.transform;
@@ -451,7 +527,7 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
             glUniformMatrix3fv(basis,1,GL_FALSE,axes[0].data());
             glUniform3fv(origin,1,t.origin.data());
         }
-        int current=textured && d.texture?(d.overlay?2:(d.cutout?3:1)):0;
+        int current=textured && d.texture?(d.overlay?2:(d.cutout?3:d.layer)):0;
         if(last!=current) {
             glUniform1i(mode,current);
             if(current==2) {glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(-1,-1);}

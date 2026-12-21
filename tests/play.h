@@ -144,6 +144,60 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     draw("third");
     cout<<"PASS round 3, "<<game.kills<<" kills, "<<game.points<<" points, "<<game.health<<" HP"<<endl;
     game.reset();
+    for(int i=0;i<480 && game.health;i++)match.update(1.f/60,{.forward=1});
+    cout<<"Approach "<<game.camera.eye[0]<<" "<<game.camera.eye[1]<<" hp "<<game.health<<endl;
+    draw("gate");
+    bool reached=game.atGate() && game.atGate()->cost==750 && game.player.feet()[0]<1980;
+    if(reached) {
+        match.update(1.f/60,{.interact=true});
+        check(game.atGate() && game.points==500,"Unaffordable gate opened");
+        game.points=750;
+        match.update(1.f/60,{.interact=true});
+        check(game.points==0 && !game.atGate() && game.activeZones.contains("zone_junction_start"),"Bad Junction purchase");
+        for(int i=0;i<110;i++)match.update(1.f/60,{.forward=1});
+        cout<<"Crossing "<<game.camera.eye[0]<<" "<<game.camera.eye[1]<<" hp "<<game.health<<endl;
+        draw("crossing");
+        reached=game.camera.eye[0]>2090;
+        // Continue on foot around the corner and across the former false
+        // clip plane. Supply only the price of the second gate.
+        game.camera.yaw=1.570796327f;
+        for(int i=0;i<150 && game.player.feet()[1]<-5000;++i)match.update(1.f/60,{.forward=1});
+        game.camera.yaw=3.14159265f;
+        for(int i=0;i<90 && game.player.feet()[0]>2080;++i)match.update(1.f/60,{.forward=1});
+        game.camera.yaw=1.570796327f;
+        for(int i=0;i<390 && !game.atGate();++i)match.update(1.f/60,{.forward=1});
+        auto door=game.atGate();
+        check(door && door->cost==1000 && door->flag==game.map.program.waits.at("canal"),"Canals gate unreachable");
+        game.points=door->cost;
+        match.update(1.f/60,{.interact=true});
+        for(int i=0;i<180;++i)match.update(1.f/60,{.forward=1});
+        check(!game.closed(*door) && game.points==0 && game.health>0 && game.player.feet()[1]>-4100,
+              "Canals crossing failed");
+        cout<<"PASS paid route from alley through Junction into Canals"<<endl;
+        draw("canals");
+    }
+    int hits=0;
+    for(int i=1;i<=5;++i) {
+        game.selectDistrict(i);
+        match.screen=Screen::playing;
+        game.reset();
+        auto start=game.player.feet();
+        for(int tick=0;tick<150;++tick)match.update(1.f/60,{.forward=tick<30?1.f:0.f});
+        auto end=game.player.feet();
+        auto moved=hypot(end[0]-start[0],end[1]-start[1]);
+        cout<<"Moved "<<moved<<" ";
+        check(moved>20,"District movement blocked");
+        cout<<game.districts[i]<<" nodes "<<game.nodes()<<" entries "<<game.entryPoints().size()
+            <<" pos "<<start[0]<<","<<start[1]<<","<<start[2]<<" alive "<<game.alive()<<flush;
+        draw("district"+to_string(i));
+        for(int tick=0;tick<1400 && game.health==100;tick++)match.update(1.f/60,{});
+        cout<<" hp "<<game.health<<endl;
+        if(game.health<100)hits++;
+    }
+    check(reached && hits==5,"Gate crossing or district pursuit failed");
+    cout<<"PASS Junction purchase, five district starts and pursuit"<<endl;
+    game.selectDistrict(0);match.screen=Screen::playing;
+    game.reset();
     for(int i=0;i<450;++i)match.update(1.f/60,{});
     glFinish();
     auto start=SDL_GetPerformanceCounter();

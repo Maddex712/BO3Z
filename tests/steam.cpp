@@ -171,11 +171,23 @@ int main(int argc,char** argv) try {
         cout<<" candidates="<<cursor<<" sample="<<hex<<digest.value<<dec<<endl;
         if(name=="zm_zod") {
             auto w=t7::loadZod(Input(file).fd,catalog,info.images);
+            w.program=t7::bootZod(Input(dir/"zm_zod_patch.ff").fd,w.districts);
+            if(w.program.links.size()!=159 || w.program.triggers.size()!=23 || w.program.serverFields.size()!=4 ||
+               w.program.clientFields.size()!=2 || !w.program.initialized || w.program.waits.size()!=3 ||
+               w.program.districtFields.size()!=3 || w.districts.size()!=4 || w.lights.size()<100 ||
+               w.gates.size()!=15 || w.volumes.size()!=62 || w.spawnLocations.size()!=119)
+                throw runtime_error("Map script or entity regression");
+            for(auto& [district,flag]:w.program.waits)
+                if(flag!="connect_"+district+"_to_junction" || w.program.districtFields.at(district).at(0xf380b01d)!=0)
+                    throw runtime_error("Incorrect district thread binding");
             t7::loadWallBuy(w,Input(dir/"core_common.ff").fd,catalog,info.images);
             Fingerprint geometry;
             geometry.add(w.indices);
             geometry.add(w.vertices);
             unsigned matches[4]{};
+            unsigned neon=0;
+            for(auto& m:w.materials)if(m.emission>=0)neon++;
+            if(!neon)throw runtime_error("Missing neon emission maps");
             for(auto& m:w.materials) ++matches[unsigned(m.match)];
             geometry.add(w.transforms);
             for(auto& brush:w.brushes) geometry.add(brush.rim);
@@ -220,12 +232,12 @@ int main(int argc,char** argv) try {
             game.reset();
             if(game.health!=100 || game.alive() || game.reserve!=32)
                 throw runtime_error("Round reset failed");
-            if(w.brushes.size()<33000 || w.placed<4500) throw runtime_error("Placement or collision regression");
+            if(w.brushes.size()<33000 || w.placed<58000) throw runtime_error("Placement or collision regression");
             cout<<"world="<<w.checkedSurfaces<<" static="<<w.fixedSurfaces
                 <<" triangles="<<w.fixedTriangles<<" spawns="<<w.spawns.size()
                 <<" props="<<w.placed<<"/"<<w.nearby<<" brushes="<<w.brushes.size()
                 <<" actorVertices="<<actorVertices
-                <<" poses="<<poses<<" hud="<<assets.hud.size()<<" solo=ok"
+                <<" instructions="<<w.program.instructions<<" neon="<<neon<<" poses="<<poses<<" hud="<<assets.hud.size()<<" solo=ok"
                 <<" inline="<<matches[1]<<" name="<<matches[2]<<" variant="<<matches[3]
                 <<" neutral="<<matches[0]<<" geometry="<<hex<<geometry.value<<dec<<endl;
         }

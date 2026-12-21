@@ -14,10 +14,15 @@ float dot(Vec a,Vec b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
 void decay(float& v){v=max(0.f,v-dt);}
 }
 
-Solo::Solo(Walker& w,const World& world,const Retail& source):player(w),assets(source),spawn(world.spawns.at(0)) {
-    player.reset(spawn);
+Solo::Solo(Walker& w,const World& world,const Retail& source):player(w),map(world),assets(source),spawn(world.spawns.at(0)) {
     wall=world.wallBuy;
-    auto origin=player.feet();
+    reset();
+}
+void Solo::buildAlley() {
+    alley=true;cells.clear();goal=-1;
+    player.reset(spawn);
+    anchor=player.feet();
+    auto origin=anchor;
     // Flood only the ground layer connected to the start alley. Candidate
     // edges must support a standing player halfway across as well.
     constexpr int nx=65,ny=27;
@@ -41,12 +46,138 @@ Solo::Solo(Walker& w,const World& world,const Retail& source):player(w),assets(s
     if(cells.empty()) throw runtime_error("No walkable alley");
     for(auto& c:cells) c.next=0;
     navigate();
-    for(auto p:world.entrances) {
-        auto door=cells[nearest(p)].p;
-        if(find(doors.begin(),doors.end(),door)==doors.end()) doors.push_back(door);
+    entrances();
+    if(doors.empty())throw runtime_error("No alley entrances");
+}
+void Solo::activate(const string& flag) {
+    flags.insert(flag);
+    for(auto& [cause,effect]:map.program.triggers)if(cause==flag)flags.insert(effect);
+    bool changed=true;
+    while(changed) {
+        changed=false;
+        for(auto& link:map.program.links)
+            if(link.enabled && flags.contains(link.flag) && activeZones.contains(link.from))
+                changed|=activeZones.insert(link.to).second;
     }
-    if(doors.empty()) throw runtime_error("No starting zone enemy spawns");
-    reset();
+}
+const Gate* Solo::atGate() const {
+    for(auto& gate:map.gates)if(closed(gate)) {
+        auto v=delta(gate.pos,camera.eye);
+        if(abs(v[2]+50)<68 && distance(camera.eye,gate.pos)<108 &&
+           v[0]*cos(camera.yaw)+v[1]*sin(camera.yaw)>0)return &gate;
+    }
+    return nullptr;
+}
+bool Solo::blocked(Vec a,Vec b) const {
+    for(auto& gate:map.gates) {
+        auto v=delta(b,gate.pos);
+        if(abs(v[0])>88 || abs(v[1])>88 || v[2]>98 || v[2]<-69 || !closed(gate))continue;
+        float x=cos(gate.yaw),y=sin(gate.yaw);
+        if(abs(x*v[0]+y*v[1])>78)continue;
+        auto u=delta(a,gate.pos);
+        float before=x*u[1]-y*u[0],after=x*v[1]-y*v[0];
+        if(before*after<=0 || (abs(after)<16 && abs(before)>abs(after)))return true;
+    }
+    return false;
+}
+void Solo::selectDistrict(int value) {
+    if(value<0 || value>=6)throw runtime_error("Unknown district");
+    district=value;
+}
+void Solo::entrances() {
+    doors.clear();
+    auto add=[&](Vec p){
+        if(find(doors.begin(),doors.end(),p)==doors.end())doors.push_back(p);
+    };
+    if(alley) {
+        for(auto p:map.entrances)add(cells[nearest(p)].p);
+    } else {
+        for(auto& spot:map.spawnLocations) {
+            if(!activeZones.contains(spot.name) || distance(anchor,spot.pos)>950)continue;
+            auto p=cells[nearest(spot.pos)].p;
+            if(distance(p,anchor)>145 && abs(spot.pos[2]-p[2])<180)add(p);
+        }
+        // A floor can have no nearby boarding window. Project the closest
+        // active entrance onto the reachable perimeter rather than losing a wave.
+        if(doors.empty()) {
+            float best=1e9f;
+            Vec candidate=anchor;
+            for(auto& spot:map.spawnLocations)if(activeZones.contains(spot.name)) {
+                for(auto& c:cells)if(c.next>=0 && distance(c.p,anchor)>95) {
+                    auto v=delta(c.p,spot.pos);float d=dot(v,v);
+                    if(d<best){best=d;candidate=c.p;}
+                }
+            }
+            if(best<1e9f)add(candidate);
+        }
+    }
+}
+void Solo::rebuild() {
+    // Grow from the current floor so stairs can change height and the
+    // subway doesn't attach to the street above it.
+    auto root=player.feet();
+    if(!player.stand(root))return;
+    constexpr int half=15,side=2*half+1;
+    int ids[side][side]{};
+    vector<pair<int,int>> queue{{half,half}};
+    vector<Cell> local{{root,{},0}};
+    ids[half][half]=1;
+    for(size_t i=0;i<queue.size();++i) {
+        auto [x,y]=queue[i];
+        for(auto [dx,dy]:{pair{1,0},pair{-1,0},pair{0,1},pair{0,-1}}) {
+            int a=x+dx,b=y+dy;
+            if(a<0 || b<0 || a>=side || b>=side)continue;
+            auto from=local[i].p;
+            int other=ids[b][a]-1;
+            if(other>=0 && other<=int(i))continue;
+            Vec p{root[0]+(a-half)*24,root[1]+(b-half)*24,from[2]};
+            if(other>=0)p=local[other].p;
+            else if(!player.stand(p))continue;
+            if(abs(from[2]-p[2])>16 || blocked(from,p))continue;
+            Vec mid{(from[0]+p[0])/2,(from[1]+p[1])/2,(from[2]+p[2])/2};
+            if(!player.stand(mid)||abs(mid[2]-p[2])>16||abs(mid[2]-from[2])>16)continue;
+            if(other<0) {
+                other=local.size();ids[b][a]=other+1;
+                local.push_back({p,{},0});queue.emplace_back(a,b);
+            }
+            local[i].edges.push_back(other);local[other].edges.push_back(i);
+        }
+    }
+    if(local.size()<10 && !cells.empty())return;
+    cells.swap(local);goal=-1;anchor=root;alley=false;navigate();entrances();
+    for(auto& e:enemies)if(e.health>0) {
+        auto p=cells[nearest(e.feet)].p;
+        if(distance(p,e.feet)>72 || abs(p[2]-e.feet[2])>45) {
+            e.health=0;e.fall=3;remaining++;
+        }
+    }
+}
+void Solo::startArea() {
+    static constexpr const char* names[]={"zone_start","zone_junction_start","zone_canal_A",
+                                         "zone_slums_B","zone_theater_A","zone_subway_north"};
+    auto zone=names[district];
+    flags.clear();activeZones={zone};
+    for(auto& name:map.program.initial)activeZones.insert(name);
+    if(!district) {
+        player.reset(spawn);
+        if(!alley || cells.empty())buildAlley();
+        else {goal=-1;navigate();entrances();}
+        return;
+    }
+    // Practice starts are selected before a fresh match. The normal start
+    // always charges the gate costs and never warps to another district.
+    for(auto& door:map.gates)activate(door.flag);
+    activate("connect_subway_to_junction");
+    for(auto& area:map.volumes)if(area.name==zone) {
+        for(int ring=1;ring<=3;++ring)for(int d=40;d<=240;d+=20)for(int j=ring==1?0:1;j<=8;j++) {
+            auto p=area.pos;p[2]-=d;
+            if(j){p[0]+=cos(j*.785398f)*96*ring;p[1]+=sin(j*.785398f)*96*ring;}
+            if(!player.stand(p))continue;
+            player.reset(p);cells.clear();rebuild();
+            if(cells.size()>115 && !doors.empty())return;
+        }
+    }
+    throw runtime_error("No connected floor for selected district");
 }
 int Solo::nearest(Vec p) const {
     int best=-1;
@@ -82,8 +213,26 @@ void Solo::navigate() {
     }
 }
 void Solo::reset() {
-    player.reset(spawn);
+    enemies.clear();startArea();
     camera={player.eye(),0,0};
+    if(district) {
+        // Prefer a wide view along a walkable route over a nearby wall.
+        float best=-1;
+        for(int i=0;i<24;i++) {
+            float a=i*.26179939f,score=0;
+            for(float delta:{-.36f,0.f,.36f}) {
+                Vec dir{cos(a+delta),sin(a+delta),0};
+                score+=player.trace(camera.eye,dir,680);
+            }
+            auto p=player.feet();
+            for(int j=0;j<12;j++){
+                p[0]+=cos(a)*14;p[1]+=sin(a)*14;
+                if(!player.stand(p))break;
+                score+=125;
+            }
+            if(score>best){best=score;camera.yaw=a;}
+        }
+    }
     round=1;kills=serial=0;points=500;health=100;remaining=6;mag=8;reserve=32;
     reload=kick=hit=hurt=knife=aim=bob=pace=nextRound=outside=elapsed=0;
     cooldown=healDelay=invincible=accumulator=0;
@@ -216,7 +365,13 @@ void Solo::tick(Input input) {
             if(before<time && time<=1-reload/1.65f)sounds.push_back(event);
         if(!reload) {int n=min(capacity()-mag,reserve);mag+=n;reserve-=n;}
     }
-    if(input.interact && atWall()) {
+    auto gate=input.interact?atGate():nullptr;
+    if(gate) {
+        if(points>=gate->cost) {
+            points-=gate->cost;activate(gate->flag);sounds.push_back(Cue::buy);
+            if(player.grounded())rebuild();
+        }
+    } else if(input.interact && atWall()) {
         if(!ownsBurst && points>=500) {
             points-=500;ownsBurst=true;otherMag=15;otherReserve=120;
             swapGun();
@@ -253,13 +408,17 @@ void Solo::tick(Input input) {
         float inward=vx*nx+vy*ny;
         if(inward<0 && d+inward*dt<25) {vx-=nx*inward;vy-=ny*inward;}
     }
+    if(blocked(was,{was[0]+vx*dt,was[1]+vy*dt,was[2]})){vx=0;vy=0;}
     player.move(dt,vx,vy,input.jump);
     float len=distance(player.feet(),was);
     bob+=len*.065f;pace+=.2f*(min(1.f,len/3)-pace);
     camera.eye=player.eye();
     navigate();
-    outside=distance(player.feet(),cells[goal].p)>48?outside+dt:0;
-    if(outside>4){player.reset(spawn);camera.eye=player.eye();outside=0;navigate();}
+    if(player.grounded() && (distance(player.feet(),anchor)>(alley?675:215) ||
+       distance(player.feet(),cells[goal].p)>48 || abs(player.feet()[2]-cells[goal].p[2])>40)) {
+        outside+=dt;
+        if(outside>=.05f){rebuild();outside=0;}
+    } else outside=0;
     for(auto& e:enemies) {pursue(e);if(!health)return;}
     erase_if(enemies,[](auto& e){return e.fall>2.35f;});
     if(!remaining && !alive()) {
@@ -271,7 +430,7 @@ void Solo::tick(Input input) {
         }
     }
     decay(spawnDelay);
-    if(remaining && !spawnDelay && alive()<9) {
+    if(remaining && !spawnDelay && alive()<9 && !doors.empty()) {
         auto spawnPoint=doors[(serial+1)%doors.size()];
         for(auto door:doors) if(distance(player.feet(),spawnPoint)<180 &&
             distance(player.feet(),door)>distance(player.feet(),spawnPoint)) spawnPoint=door;

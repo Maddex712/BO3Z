@@ -5,6 +5,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <variant>
 
 namespace t7 {
 namespace {
@@ -157,7 +158,353 @@ ScriptStats resolve(const Registry& common,const Registry& local,const string& r
     }
     return stats;
 }
+// PC v1c opcode aliases used by the supported map exports. Decode locally,
+// never jump to bytecode addresses or install executable code.
+enum class Op {
+    CheckClearParams,PreScriptCall,GetZero,GetString,
+    ScriptFunctionCall,DecTop,GetByte,IW_GetLevel,
+    IW_EvalLevelFieldVariableRef,SetVariableField,End,ScriptMethodThreadCall,
+    SafeCreateLocalVariables,ScriptMethodCall,EmptyArray,EvalLocalVariableRefCached,
+    EvalLocalVariableCached,FirstArrayKey,IsDefined,JumpOnFalse,
+    EvalArray,NextArrayKey,CastFieldObject,EvalFieldVariable,
+    IW_EvalLevelFieldVariable,JumpOnTrue,EvalArrayRef,Jump,
+    IW_EvalSelfFieldVarRef,
+};
+Op decode(uint16_t op) {
+    switch(op) {
+    // CheckClearParams
+    case 0xd:
+        return Op::CheckClearParams;
+    // PreScriptCall
+    case 0xe:
+        return Op::PreScriptCall;
+    // GetZero
+    case 0x2a: case 0x15a: case 0x3cc: case 0x424: case 0x4d0: case 0x589: case 0x5e9:
+    case 0x74b: case 0x8bf: case 0x8c5: case 0x924: case 0x9b4: case 0xbb2: case 0xc6d:
+    case 0xc93: case 0xec4: case 0x100b: case 0x10b8: case 0x10d6: case 0x126d: case 0x1299:
+    case 0x14c9: case 0x1540: case 0x1622: case 0x165b: case 0x1677: case 0x1696: case 0x1761:
+    case 0x1773: case 0x17bf: case 0x181f: case 0x1951: case 0x19af: case 0x19ba: case 0x1afe:
+    case 0x1b7b: case 0x1bf7: case 0x1c13: case 0x1c9e: case 0x1cc3: case 0x1cd0: case 0x1d20:
+    case 0x1f6e:
+        return Op::GetZero;
+    // GetString
+    case 0x1c: case 0x1e: case 0x12e: case 0x12f: case 0x29e: case 0x56d: case 0x63f:
+    case 0x65f: case 0x686: case 0x6c6: case 0x6f2: case 0x72b: case 0x762: case 0x873:
+    case 0x8c7: case 0x8e5: case 0x967: case 0xa1b: case 0xb67: case 0xc06: case 0xc25:
+    case 0xc64: case 0xcd5: case 0xdc0: case 0xf83: case 0x10f0: case 0x10fd: case 0x1112:
+    case 0x1139: case 0x1360: case 0x1423: case 0x144c: case 0x14e3: case 0x17fa: case 0x184c:
+    case 0x18ff: case 0x19f2: case 0x1b14: case 0x1c04: case 0x1c15: case 0x1c28: case 0x1cb2:
+    case 0x1d6f: case 0x1dd7: case 0x1eb4: case 0x1f2d: case 0x1f52: case 0x1f53: case 0x1fc6:
+        return Op::GetString;
+    // ScriptFunctionCall
+    case 0x76: case 0xce: case 0x1c5: case 0x203: case 0x213: case 0x29a: case 0x2cd:
+    case 0x392: case 0x3d4: case 0x463: case 0x49b: case 0x704: case 0x70c: case 0x7e9:
+    case 0x851: case 0xa26: case 0xb30: case 0xbcf: case 0xc10: case 0xc7b: case 0xcfc:
+    case 0xdd7: case 0xe08: case 0xe3c: case 0xed8: case 0xeec: case 0xf3d: case 0xfd4:
+    case 0x1025: case 0x1215: case 0x1218: case 0x12e1: case 0x1322: case 0x1419: case 0x145e:
+    case 0x14a5: case 0x14e7: case 0x15a0: case 0x16ee: case 0x171b: case 0x17f5: case 0x1892:
+    case 0x18aa: case 0x18e7: case 0x190a: case 0x19fb: case 0x1b10: case 0x1b4d: case 0x1bf6:
+    case 0x1c11: case 0x1c8f: case 0x1ca1: case 0x1cd3: case 0x1d23: case 0x1f2e: case 0x1f79:
+        return Op::ScriptFunctionCall;
+    // DecTop
+    case 0x112: case 0x15b: case 0x1f0: case 0x282: case 0x28d: case 0x386: case 0x83f:
+    case 0x865: case 0x9cd: case 0xa8d: case 0xb4d: case 0xb53: case 0xb64: case 0xe84:
+    case 0xe87: case 0xe8c: case 0xea9: case 0xeae: case 0xf63: case 0xf70: case 0x131a:
+    case 0x131d: case 0x138e: case 0x13bc: case 0x140a: case 0x152e: case 0x1545: case 0x1556:
+    case 0x17bc: case 0x182c: case 0x1856: case 0x186a: case 0x18c8: case 0x1982: case 0x19c0:
+    case 0x1a55: case 0x1a72: case 0x1c1f: case 0x1ce5: case 0x1d93: case 0x1dd8: case 0x1e28:
+    case 0x1e7f: case 0x1e9c: case 0x1f29:
+        return Op::DecTop;
+    // GetByte
+    case 0xb4: case 0xe9: case 0x228: case 0x2e0: case 0x333: case 0x378: case 0x3a2:
+    case 0x3a9: case 0x3fb: case 0x401: case 0x52f: case 0x534: case 0x5a6: case 0x600:
+    case 0x71a: case 0x731: case 0x7be: case 0x7f1: case 0x842: case 0x857: case 0x8db:
+    case 0x961: case 0xa13: case 0xa63: case 0xa6f: case 0xb05: case 0xb75: case 0xbfa:
+    case 0xbfd: case 0xc0f: case 0xc17: case 0xc58: case 0xc6f: case 0xde2: case 0xf07:
+    case 0xf17: case 0xfa5: case 0xfca: case 0xfdb: case 0x10f1: case 0x1152: case 0x1236:
+    case 0x130d: case 0x13ce: case 0x14ff: case 0x1596: case 0x15c2: case 0x15c3: case 0x1613:
+    case 0x1614: case 0x161b: case 0x16d9: case 0x17b3: case 0x1802: case 0x183f: case 0x18b0:
+    case 0x18ce: case 0x18ee: case 0x1a30: case 0x1a9b: case 0x1bd5: case 0x1bea: case 0x1c51:
+    case 0x1d27: case 0x1d9b: case 0x1f5c: case 0x1fb0: case 0x1fb7:
+        return Op::GetByte;
+    // IW_GetLevel
+    case 0x1391: case 0xac6:
+        return Op::IW_GetLevel;
+    // IW_EvalLevelFieldVariableRef
+    case 0x754: case 0x9f5: case 0xc12: case 0x1310: case 0x1791: case 0x1a5b:
+        return Op::IW_EvalLevelFieldVariableRef;
+    // SetVariableField
+    case 0x2a0: case 0x437: case 0x6d0: case 0x97b: case 0x10b2: case 0x18a9:
+        return Op::SetVariableField;
+    // End
+    case 0x10:
+        return Op::End;
+    // ScriptMethodThreadCall
+    case 0x9ec:
+        return Op::ScriptMethodThreadCall;
+    // SafeCreateLocalVariables
+    case 0x15a1:
+        return Op::SafeCreateLocalVariables;
+    // ScriptMethodCall
+    case 0x1a8d:
+        return Op::ScriptMethodCall;
+    case 0x145c:
+        return Op::EmptyArray;
+    case 0xdfa:
+        return Op::IW_EvalLevelFieldVariableRef;
+    case 0x433: case 0x466: case 0x48a: case 0x9b7: case 0xb07: case 0xd69: case 0x12e3:
+    case 0x186b: case 0x1c21:
+        return Op::SetVariableField;
+    case 0x48e: case 0x518: case 0xe16: case 0xe64: case 0x10ce:
+        return Op::EvalLocalVariableRefCached;
+    case 0x356: case 0x4f6: case 0x88a: case 0xb45: case 0xe24: case 0x1325: case 0x132b:
+    case 0x139b: case 0x146a: case 0x1528: case 0x1564: case 0x18c4: case 0x1976: case 0x1a84:
+        return Op::EvalLocalVariableCached;
+    case 0x181c:
+        return Op::FirstArrayKey;
+    case 0x1123: case 0x1416:
+        return Op::IsDefined;
+    case 0x178a:
+        return Op::JumpOnFalse;
+    case 0x771: case 0x9d8: case 0x1ce1: case 0x1e44: case 0x1e88:
+        return Op::EvalArray;
+    case 0x614:
+        return Op::NextArrayKey;
+    case 0xdf3: case 0xe43:
+        return Op::CastFieldObject;
+    case 0x3bc: case 0x1521:
+        return Op::EvalFieldVariable;
+    case 0x42f: case 0x1637: case 0x188a: case 0x18c2:
+        return Op::IW_EvalLevelFieldVariable;
+    case 0xdcd:
+        return Op::JumpOnTrue;
+    case 0xbfb:
+        return Op::EvalArrayRef;
+    case 0xf82:
+        return Op::Jump;
+    case 0xe80: case 0x198c: case 0x1bb3:
+        return Op::ScriptMethodThreadCall;
+    case 0xc67: case 0x1fa9:
+        return Op::SafeCreateLocalVariables;
+    case 0x1d78:
+        return Op::GetZero;
+    case 0xa89: case 0x1e42:
+        return Op::IW_EvalSelfFieldVarRef;
+    case 0x1270:
+        return Op::IW_GetLevel;
+    case 0x148c:
+        return Op::ScriptMethodCall;
+    default:throw runtime_error("Unimplemented GSC opcode "+to_string(op));
+    }
+}
+struct Machine {
+    View b;
+    MapProgram& out;
+    map<uint32_t,int>& fields;
+    struct Import {unsigned symbol,space,arity,type;};
+    unordered_map<unsigned,Import> calls;
+    unordered_map<unsigned,unsigned> strings;
+    unsigned u(size_t p) const {return field<uint32_t>(b,p);}
+    unsigned h(size_t p) const {return field<uint16_t>(b,p);}
+    Machine(const Module& m,MapProgram& program,map<uint32_t,int>& vars):
+        b(m.bytecode),out(program),fields(vars) {
+        size_t p=u(36);
+        for(unsigned i=0;i<h(60);++i) {
+            Import f{u(p),u(p+4),b[p+10],b[p+11]};
+            for(unsigned j=0;j<h(p+8);j++)calls.emplace(u(p+12+j*4),f);
+            p+=12+4*h(p+8);
+        }
+        p=u(24);
+        for(unsigned i=0;i<h(56);i++) {
+            check(p+8<=b.size(),"Invalid map string record");
+            unsigned n=b[p+4];
+            for(unsigned j=0;j<n;j++) {
+                auto site=u(p+8+4*j);
+                if(site>=u(20) && site<u(32))strings.emplace(site,u(p));
+            }
+            p+=8+4*n;
+        }
+    }
+    struct Entity {unsigned index;};
+    enum class Array {Entities,ByName};
+    using Value=variant<monostate,int,string,Entity,Array>;
+    span<const string> districts;
+    map<string,Entity> named;
+    unsigned districtArray=0;
+
+    void run(unsigned symbol,unsigned depth=0,vector<Value> args={},string self={}) {
+        check(depth<=3,"Nested map thread limit");
+        size_t pc=0,stop=0;
+        for(size_t p=u(32);p<u(36);p+=20)if(u(p+8)==symbol) {
+            check(!pc && b[p+16]==args.size(),"Bad map export arity");
+            pc=u(p+4);stop=p+20<u(36)?u(p+24):u(32);
+        }
+        check(pc && pc<stop && stop<=u(32),"Missing map entry");
+        const size_t begin=pc;
+        vector<Value> stack,locals;
+        auto pop=[&](){
+            check(!stack.empty(),"Script stack underflow");
+            auto value=std::move(stack.back());stack.pop_back();return value;
+        };
+        enum class Ref {None,Local,Level,Self,Element};
+        Ref target=Ref::None;
+        string key;
+        bool frame=false,level=false;
+        unsigned ref=0;
+        auto aligned=[&](size_t n){pc=(pc+n-1)&~(n-1);};
+        while(pc+2<=stop) {
+            check(++out.instructions<=8192 && stack.size()<=12,"GSC startup budget exceeded");
+            auto site=pc;auto op=decode(h(pc));pc+=2;
+            switch(op) {
+            case Op::CheckClearParams:check(stack.empty(),"Unexpected arguments");break;
+            case Op::SafeCreateLocalVariables:{
+                unsigned count=field<uint8_t>(b,pc++);
+                check(count<=32 && count>=args.size(),"Invalid local count");
+                locals.resize(count);
+                reverse_copy(args.begin(),args.end(),locals.end()-args.size());
+                for(unsigned j=0;j<count;j++){aligned(4);pc+=5;}
+                aligned(2);break;
+            }
+            case Op::PreScriptCall:
+                check(!frame && stack.empty(),"Overlapping call");frame=true;break;
+            case Op::GetByte:stack.emplace_back(field<uint8_t>(b,pc));pc+=2;break;
+            case Op::GetZero:stack.emplace_back(0);break;
+            case Op::GetString:
+                aligned(4);
+                check(strings.contains(pc) && strings.at(pc)==u(pc),"Missing string relocation");
+                stack.emplace_back(pathAt(b,u(pc)));pc+=4;break;
+            case Op::EmptyArray:stack.emplace_back(Array::ByName);break;
+            case Op::EvalLocalVariableCached:
+                stack.push_back(locals.at(field<uint8_t>(b,pc)));pc+=2;break;
+            case Op::EvalLocalVariableRefCached:
+                target=Ref::Local;ref=field<uint8_t>(b,pc);pc+=2;break;
+            case Op::IW_EvalSelfFieldVarRef:
+            case Op::IW_EvalLevelFieldVariableRef:
+                target=op==Op::IW_EvalSelfFieldVarRef?Ref::Self:Ref::Level;
+                aligned(4);ref=u(pc);pc+=4;break;
+            case Op::IW_EvalLevelFieldVariable:
+                aligned(4);check(districtArray && u(pc)==districtArray,"Unknown level array");
+                pc+=4;stack.emplace_back(Array::ByName);break;
+            case Op::EvalArrayRef:
+                check(target==Ref::Level && ref==districtArray,"Invalid array reference");
+                target=Ref::Element;key=get<string>(pop());break;
+            case Op::SetVariableField:{
+                auto value=pop();
+                switch(target) {
+                case Ref::Local:locals.at(ref)=value;break;
+                case Ref::Element:named[key]=get<Entity>(value);break;
+                case Ref::Self:
+                    check(!self.empty(),"Missing district receiver");
+                    out.districtFields[self][ref]=get<int>(value);break;
+                case Ref::Level:
+                    if(holds_alternative<Array>(value))districtArray=ref;
+                    else fields[ref]=get<int>(value);
+                    break;
+                default:throw runtime_error("Missing assignment target");
+                }
+                target=Ref::None;break;
+            }
+            case Op::FirstArrayKey:
+            case Op::NextArrayKey:{
+                check(get<Array>(pop())==Array::Entities,"Unknown iterator source");
+                int prev=op==Op::FirstArrayKey?-1:get<int>(pop());
+                check(prev>=-1 && prev<4096,"Invalid district key");
+                if(size_t(prev+1)<districts.size())stack.emplace_back(prev+1);
+                else stack.emplace_back(monostate{});
+                break;
+            }
+            case Op::EvalArray:
+                if(get<Array>(pop())==Array::Entities) {
+                    unsigned i=get<int>(pop());
+                    check(i<districts.size(),"Missing district");
+                    stack.emplace_back(Entity{i});
+                } else {
+                    auto it=named.find(get<string>(pop()));
+                    if(it!=named.end())stack.emplace_back(it->second);
+                    else stack.emplace_back(monostate{});
+                }
+                break;
+            case Op::CastFieldObject:
+                check(!stack.empty() && holds_alternative<Entity>(stack.back()),"Invalid script object");break;
+            case Op::EvalFieldVariable:
+                aligned(4);check(u(pc)==0xcaae374e,"Unknown district attribute");pc+=4;
+                stack.emplace_back(districts[get<Entity>(pop()).index]);break;
+            case Op::IsDefined:stack.emplace_back(int(!holds_alternative<monostate>(pop())));break;
+            case Op::Jump:case Op::JumpOnTrue:case Op::JumpOnFalse:{
+                int offset=field<int16_t>(b,pc);pc+=2;
+                if(op==Op::Jump || bool(get<int>(pop()))==(op==Op::JumpOnTrue)) {
+                    auto dest=int64_t(pc)+offset;
+                    check(dest>=int64_t(begin) && dest<int64_t(stop) && !(dest&1),"Invalid script jump");
+                    pc=size_t(dest);
+                }
+                break;
+            }
+            case Op::IW_GetLevel:level=true;break;
+            case Op::ScriptMethodCall:
+            case Op::ScriptMethodThreadCall:
+            case Op::ScriptFunctionCall:{
+                auto f=calls.at(site);
+                string receiver;
+                if(op==Op::ScriptMethodThreadCall && !level)receiver=districts[get<Entity>(pop()).index];
+                ++pc;aligned(8);
+                check(frame && stack.size()==f.arity && pc+8<=stop && u(pc)==f.symbol,
+                      "Bad map function call");
+                pc+=8;
+                reverse(stack.begin(),stack.end());
+                auto str=[&](int i){return get<string>(stack.at(i));};
+                auto num=[&](int i){return get<int>(stack.at(i));};
+                Value result=0;
+                if(f.space==0x98109a33 && f.type==2 && !level && op==Op::ScriptFunctionCall) {
+                    switch(f.symbol) {
+                    case 0x8cbcc300:out.links.push_back({str(0),str(1),str(2),num(3),num(4),num(5)});break;
+                    case 0x0faf6173:out.triggers.emplace_back(str(0),str(1));break;
+                    case 0x5b838094:out.zones[str(0)]=num(1);break;
+                    case 0x3d1207e5:out.initial.push_back(str(0));break;
+                    default:throw runtime_error("Unsupported zone binding");
+                    }
+                } else if(op==Op::ScriptMethodThreadCall && f.space==0xbcfa45b0 && f.type==37) {
+                    run(f.symbol,depth+1,stack,receiver);
+                } else if(op==Op::ScriptFunctionCall && f.space==0xbcfa45b0 && f.type==34) {
+                    if(f.symbol==0x99201f25) {
+                        check(str(0)=="district_area" && str(1)=="targetname","Unsupported entity query");
+                        result=Array::Entities;
+                    } else if(f.symbol==0x34cf312d) {
+                        run(f.symbol,depth+1,stack,self);
+                        return; // The synchronous callee is waiting on its district gate.
+                    } else throw runtime_error("Unsupported local function");
+                } else if(op==Op::ScriptMethodCall && depth && level && f.space==0xad23e503 &&
+                          f.symbol==0x1ab5ebec && f.type==4) {
+                    if(!self.empty()) {
+                        out.waits[self]=str(0);
+                        return; // Gate wait recorded. Later script continuations aren't implemented.
+                    }
+                    check(str(0)=="zones_initialized" && !out.links.empty() && !out.initial.empty(),
+                          "Unexpected level wait");
+                    out.initialized=true;
+                } else throw runtime_error("Unsupported script call");
+                frame=level=false;stack={result};break;
+            }
+            case Op::DecTop:check(!stack.empty(),"Empty script stack");stack.pop_back();break;
+            case Op::End:check(stack.empty() && !frame && target==Ref::None,"Unfinished map call");return;
+            }
+        }
+        throw runtime_error("Missing GSC end");
+    }
+};
 } // namespace
+
+MapProgram bootZod(int fd,const vector<string>& districts) {
+    auto modules=readModules(fd);
+    MapProgram out;
+    Machine server(modules.at("scripts/zm/zm_zod.gsc"),out,out.serverFields);
+    Machine client(modules.at("scripts/zm/zm_zod.csc"),out,out.clientFields);
+    server.districts=districts;
+    server.run(0x8e134dbe);
+    client.run(0x8e134dbe);
+    server.run(0xaec34876);
+    check(out.initialized && out.waits.size()==3,"Incomplete map setup");
+    return out;
+}
 
 struct Scripts::Impl { Registry shared,level; };
 Scripts::Scripts():impl(make_unique<Impl>()) {}

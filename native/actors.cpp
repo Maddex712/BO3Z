@@ -51,14 +51,15 @@ void main(){
         gl_Position=vec4(q.xy*zoom,q.z*1.00024417-8.00097668,q.z);
         return;
     }
-    if(kind>=2){
+    if(kind>=2 && kind<=4){
         // First-person view uses its own depth range and field of view.
         skin(v);
         v+=vec3(-3.,-.8+sway,-2.2+.06*sin(clockTime*2.7))+aim*alignView;
         pos=v;
         gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,v.x*1.005-.501,v.x);
     } else {
-        if(kind==0)skin(v);
+        if(kind==5)surfaceNormal=meshNormal.xyz*2.-1.;
+        else if(kind==0)skin(v);
         else {
             v=pose(position,39);
             surfaceNormal=spin(meshNormal.xyz*2.-1.,39);
@@ -96,7 +97,7 @@ void main(){
     }
     vec4 albedo=texture(colorMap,uv);
     vec3 n=normalize(surfaceNormal);
-    vec3 view=normalize(kind>=2?-pos:eye-pos);
+    vec3 view=normalize(kind>=2 && kind<=4?-pos:eye-pos);
     if(dot(n,view)<0.) n=-n;
     if(eyes){color=vec4(1.,.52,.045,1.);return;}
     if(albedo.a<.36) discard;
@@ -105,7 +106,7 @@ void main(){
     float spec=pow(max(0.,dot(n,normalize(sun+view))),16.);
     float rim=pow(1.-max(0.,dot(n,view)),3.);
     vec3 rgb=albedo.rgb*(vec3(.59,.66,.78)+vec3(.72,.61,.44)*diffuse);
-    if(kind>=2){
+    if(kind>=2 && kind<=4){
         if(kind==2) {
             vec3 metal=texture(metalMap,uv).rgb;
             float edge=pow(1.-abs(n.z),4.);
@@ -150,7 +151,7 @@ struct Buffer {
 }
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
-    Buffer bodies[2],heads[2],gun,hands,burst;
+    Buffer bodies[2],heads[2],gun,hands,burst,gate;
     int metal=-1,chalk=-1;
     map<string,GLuint> ui;
     GLuint panel=0;
@@ -240,6 +241,7 @@ void main(){color=texture(imageMap,uv)*tint;})");
         impl->prepare(impl->heads[i],world.heads[i],catalog,0);
     }
     impl->prepare(impl->hands,world.hands,catalog,110);
+    impl->prepare(impl->gate,world.gate,catalog,0);
     impl->metal=world.metal;
     impl->prepare(impl->gun,world.revolver,catalog,16,world.metal);
     impl->chalk=world.chalk;
@@ -290,6 +292,11 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         glUniform3fv(r.loc("origin"),1,s.wall.data());
         glBindTexture(GL_TEXTURE_2D,r.maps.at(r.chalk));
         r.sprite(7);
+        r.value("flinch",0);
+        for(auto& g:s.map.gates)if(s.closed(g)) {
+            glUniform3fv(r.loc("origin"),1,g.pos.data());
+            r.value("yaw",g.yaw);r.draw(r.gate,5);
+        }
         for(auto& e:s.enemies) {
             glUniform3fv(r.loc("origin"),1,e.feet.data());
             if(e.fall<.6f)r.sprite(6);

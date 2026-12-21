@@ -23,10 +23,13 @@ struct Runtime {
     unique_ptr<Scene> scene;
     unique_ptr<Actors> actors;
     bool playing=false;
-    void load(int map,int core,int zombies,int ui) {
+    void load(int map,int core,int zombies,int ui,int patch) {
         auto info=catalog.select("zm_zod");
         if(info.missing)throw runtime_error(to_string(info.missing)+" missing map objects. Check the zone folder.");
         world=loadZod(map,catalog,info.images);
+        world.program=bootZod(patch,world.districts);
+        logInfo(("Map startup executed "+to_string(world.program.instructions)+" instructions, "+
+                 to_string(world.program.waits.size())+" district threads waiting").c_str());
         loadWallBuy(world,core,catalog,info.images);
         assets=make_unique<Retail>(world,zombies,ui);
         player=make_unique<Walker>(world);
@@ -49,11 +52,11 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_dev_local_bo3z_Play_load(JNIEnv* env,jclass,jobjectArray names,jintArray handles) {
     try {
         int count=env->GetArrayLength(handles);
-        if(count<5 || count>260 || count!=env->GetArrayLength(names))throw runtime_error("Invalid archive list");
+        if(count<6 || count>260 || count!=env->GetArrayLength(names))throw runtime_error("Invalid archive list");
         vector<jint> files(count);
         env->GetIntArrayRegion(handles,0,count,files.data());
         auto app=make_unique<Runtime>();
-        for(int i=4;i<count;i++) {
+        for(int i=5;i<count;i++) {
             auto str=static_cast<jstring>(env->GetObjectArrayElement(names,i));
             auto chars=env->GetStringUTFChars(str,nullptr);
             if(!chars)return 0;
@@ -61,7 +64,7 @@ Java_dev_local_bo3z_Play_load(JNIEnv* env,jclass,jobjectArray names,jintArray ha
             env->ReleaseStringUTFChars(str,chars);env->DeleteLocalRef(str);
             app->catalog.mount(name,files[i]);
         }
-        app->load(files[0],files[1],files[2],files[3]);
+        app->load(files[0],files[1],files[2],files[3],files[4]);
         return reinterpret_cast<jlong>(app.release());
     }catch(const exception& e){error(env,e);return 0;}
 }
@@ -92,9 +95,11 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
     try {
         auto& a=session(id);
         auto& g=*a.game;
+        if(!a.playing && (!g.health || !g.elapsed) && (keys&(32768|65536)))
+            g.selectDistrict((g.district+((keys&32768)?5:1))%6);
         if(keys&512)a.playing=false;
         else if(keys&256) {
-            if(!g.health)g.reset();
+            if(!g.health || !g.elapsed)g.reset();
             a.playing=!a.playing;
             logInfo(a.playing?"Solo running":"Solo paused");
         }
@@ -114,10 +119,11 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
         int events=0;
         if(a.playing || !g.health)for(auto cue:g.sounds)events|=1<<int(cue);
         if(a.playing || !g.health)g.sounds.clear();
+        auto gate=g.atGate();
         jint data[]={a.playing?1:(!g.health?3:g.elapsed>0?2:0),g.round,g.points,g.health,
-                     g.mag,g.reserve,g.burst,g.kills,g.atWall()?(g.ownsBurst?2:1):0,
-                     int(g.reload>0),int(g.outside>0),events,g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1])};
-        env->SetIntArrayRegion(state,0,15,data);
+                     g.mag,g.reserve,g.burst,g.kills,gate?gate->cost:g.atWall()?(g.ownsBurst?2:1):0,
+                     int(g.reload>0),int(g.outside>0),events,g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district};
+        env->SetIntArrayRegion(state,0,16,data);
     }catch(const exception& e){error(env,e);}
 }
 extern "C" JNIEXPORT void JNICALL

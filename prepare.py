@@ -47,6 +47,9 @@ def stage(zone, dest):
         if not f.is_file():
             raise FileNotFoundError(f)
     needed = set(references(files[-1])) | set(references(files[-2]))
+    files.append(zone / "zm_zod_patch.ff")
+    if not files[-1].is_file():
+        raise FileNotFoundError(files[-1])
     rows = []
     for path in sorted(zone.glob("*.xpak")):
         with path.open("rb") as src:

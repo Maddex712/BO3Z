@@ -24,7 +24,7 @@ The test scans the top level of the supplied folder. Keep the shared XPAKs and t
 
 The world loader currently supports the observed Steam build 24784313 version of `zm_zod.ff`. It checks the header, array sizes and bounds before drawing. Other revisions may fail these checks. Keep the complete local Zombies zone folder available, including shared packages.
 
-On Linux or WSLg, install the SDL2, SDL2_mixer, FreeType and libpng development packages and pkg-config. The first run compiles the viewer. The source folder must include `zm_zod.ff`, `core_common.ff`, `zm_common.ff`, `en_core_ui.ff`, the corresponding map and core packages, shared streams and `snd/all/zm_common.all.sabl`. The staged Android folder also works for the viewer. Use the complete installation for `tests/pc.sh`.
+On Linux or WSLg, install the SDL2, SDL2_mixer, FreeType and libpng development packages and pkg-config. The first run compiles the viewer. The source folder must include `zm_zod.ff`, `zm_zod_patch.ff`, `core_common.ff`, `zm_common.ff`, `en_core_ui.ff`, the corresponding map and core packages, shared streams and `snd/all/zm_common.all.sabl`. The staged Android folder also works for the viewer. Use the complete installation for `tests/pc.sh`.
 
 ```bash
 zone="/path/to/Call of Duty Black Ops III/zone"
@@ -37,18 +37,20 @@ Click or press Enter to start. Use WASD and the mouse, hold left Shift to sprint
 | --- | --- |
 | Fire, aim, reload | Left click, hold right click, R |
 | Melee | V |
+| Open a gate | Face the gate and press E when you have the displayed points |
+| Choose a practice start | Left or right arrow before starting or after death |
 | Buy the RK5 or refill it | Face the chalk on the right wall beyond the truck and press E |
 | Switch weapons after purchase | Q or mouse wheel |
 | Buy reserve ammo for the current weapon | B, costs 500 points |
 | Pause, resume or exit | Esc pauses. Enter or click resumes. Esc in a menu exits |
 | Restart after death | Enter |
 
-Rounds continue while you survive. Moving outside the alley for four seconds returns you to spawn. Pressing Tab from a menu resets the match and opens exploration mode. Keys 1 through 4 return to the initial spawns in that mode. F switches to a free camera with Q and E for descent and ascent. T toggles textures. Tab returns to the solo menu.
+Rounds continue while you survive. The default alley start uses paid gates. Junction, Canals, Waterfront, Footlight and Subway practice starts begin fresh matches with gates open. The practice selector lets you test combat locally while work on connecting routes continues. Pressing Tab from a menu resets the match and opens exploration mode. Keys 1 through 4 return to the initial spawns in that mode. F switches to a free camera with Q and E for descent and ascent. T toggles textures. Tab returns to the solo menu.
 
-Props and local shadows stay anchored to the first spawn. Some obstacles still lack collision. A guard prevents movement over gaps with no supporting surface within 90 units below the player, which can also block intentional drops.
+The local navigation grid and shadow atlas follow the player. Some obstacles still lack collision. A guard prevents movement over gaps with no supporting surface within 90 units below the player, which can also block intentional drops.
 
 ```bash
-# Test solo combat, weapons, death, restart and SDL events in a hidden window
+# Test combat, two gate purchases, the Canals route and five practice starts
 SDL_AUDIODRIVER=dummy bash tests/viewer.sh "$zone" --solo-test
 
 # Test four starts, jumps, landings, 16 walking routes and the truck approach without a display
@@ -90,7 +92,7 @@ Use Python 3.9 or later with an English Steam installation of the supported buil
 python -B prepare.py "D:\SteamLibrary\steamapps\common\Call of Duty Black Ops III\zone" "..\build\bo3z\BO3Z-Zone"
 ```
 
-The script reads the map and shared XPAK indices, copies the required compressed streams into smaller archives and copies four fastfiles, two index packages and the Zombies sound bank. Textures, meshes and audio retain their original encoding. Keep the entire folder private.
+The script reads the map and shared XPAK indices, copies the required compressed streams into smaller archives and copies five fastfiles, two index packages and the Zombies sound bank. Textures, meshes and audio retain their original encoding. If you prepared the previous version, copy `zm_zod_patch.ff` from the same Steam installation into the prepared folder. Keep the entire folder private.
 
 On first launch, select the prepared directory in Android's folder picker. The app remembers the read permission. A complete local Steam `zone` directory with seekable files also works as input. Loading and menu text use the Android UI while the scene opens. The match renders at 1280 × 720. The single-screen layout targets the upper display.
 
@@ -100,7 +102,8 @@ On first launch, select the prepared directory in Android's folder picker. The a
 | Left and right sticks | Move and look |
 | Left stick click, A | Sprint, jump |
 | LT, RT | Aim, fire |
-| X | Reload or purchase at the RK5 wall |
+| D-pad left or right | Choose a start before playing or after death |
+| X | Reload or interact at the RK5 wall or a gate |
 | RB, Y | Interact, switch owned weapons |
 | B or right stick click | Melee |
 | LB or D-pad up | Refill reserve ammo for 500 points |

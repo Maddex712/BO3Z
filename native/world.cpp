@@ -35,11 +35,12 @@ struct Region {
     string_view view() const {return {reinterpret_cast<const char*>(data.data()),data.size()};}
 };
 
-vector<Vec> starts(string_view text,vector<Vec>& entrances,Vec& wallBuy) {
+vector<Vec> starts(string_view text,World& world) {
     check(text.starts_with("maps/zm/zm_zod.d3dbsp"),"Wrong zone or unsupported zm_zod revision");
     text.remove_prefix(22);
     text=text.substr(0,text.find('\0'));
     vector<Vec> out;
+    vector<Gate> barriers;
     while(!text.empty()) {
         size_t end=text.find('}');
         if(end==string_view::npos) break;
@@ -48,14 +49,67 @@ vector<Vec> starts(string_view text,vector<Vec>& entrances,Vec& wallBuy) {
         bool enemy=item.find("\"targetname\" \"zone_start_spawners\"")!=string_view::npos &&
                    item.find("\"script_noteworthy\" \"spawn_location\"")!=string_view::npos;
         bool burst=item.find("\"zombie_weapon_upgrade\" \"pistol_burst\"")!=string_view::npos;
-        if(!enemy && !burst && item.find("\"targetname\" \"initial_spawn_points\"")==string_view::npos) continue;
+        auto value=[&](string_view key)->string {
+            string token="\""+string(key)+"\" \"";
+            size_t p=item.find(token);
+            if(p==string_view::npos)return {};
+            p+=token.size();
+            return string(item.substr(p,item.find('"',p)-p));
+        };
+        auto name=value("targetname"),note=value("script_noteworthy");
+        if(name=="district_area" && !note.empty())world.districts.push_back(note);
+        bool volume=note=="player_volume" && name.starts_with("zone_");
+        bool entry=note=="spawn_location" && name.starts_with("zone_") && name.ends_with("_spawners");
+        bool gate=name=="zombie_door" && value("classname")=="trigger_use";
+        bool barrier=value("classname")=="zbarrier_zm_zod_gate_scissor";
+        auto fx=value("fxdef");
+        bool omni=value("classname")=="build_light" && value("PRIMARY_TYPE")=="PRIMARY_OMNI";
+        bool candle=fx.starts_with("light/fx_light_candle_");
+        bool fire=fx.starts_with("light/fx_light_barrel_fire_");
+        if(!omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
+           !burst && name!="initial_spawn_points")continue;
         auto p=item.find("\"origin\" \"");
         Vec v{};
         check(p!=string_view::npos && sscanf(string(item.substr(p+10,96)).c_str(),"%f %f %f",
               &v[0],&v[1],&v[2])==3,"Missing spawn coordinates");
         for(float x:v) check(isfinite(x) && abs(x)<50000,"Invalid spawn coordinates");
-        if(burst)wallBuy=v;
-        else (enemy?entrances:out).push_back(v);
+        if(omni) {
+            Vec color{};
+            float stops=stof(value("stops")),radius=stof(value("radius"));
+            check(sscanf(value("_color").c_str(),"%f %f %f",&color[0],&color[1],&color[2])==3 &&
+                  radius>0 && radius<=380 && isfinite(stops),"Invalid map light");
+            for(auto& x:color) {
+                check(isfinite(x) && x>=0 && x<=1,"Invalid map light color");
+                x*=exp2(clamp(stops,-8.f,10.f)*.5f-1.f);
+            }
+            world.lights.push_back({v,color,radius});
+        } else if(candle || fire) {
+            // FX entities give us positions. Approximate the light until the
+            // effect graphs themselves can supply intensity and falloff.
+            float gain=fire?4.f:fx.find("bright")!=string::npos?1.8f:.8f;
+            world.lights.push_back({v,{gain,gain*.45f,gain*.12f},fire?260.f:104.f});
+        } else if(barrier) {
+            float yaw=0;
+            check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1,"No gate orientation");
+            barriers.push_back({{},name,v,0,yaw*.01745329252f});
+        } else if(burst)world.wallBuy=v;
+        else if(volume)world.volumes.push_back({name,v});
+        else if(entry) {
+            if(enemy)world.entrances.push_back(v);
+            world.spawnLocations.push_back({name.substr(0,name.size()-9),v});
+        } else if(gate) {
+            auto cost=stoi(value("zombie_cost"));
+            check(cost>0 && cost<10000,"Invalid gate cost");
+            world.gates.push_back({value("script_flag"),value("target"),v,cost});
+        } else out.push_back(v);
+    }
+    for(auto& gate:world.gates) {
+        bool found=false;
+        for(auto& b:barriers)if(b.target==gate.target &&
+                hypot(b.pos[0]-gate.pos[0],b.pos[1]-gate.pos[1])<48) {
+            gate.pos=b.pos;gate.yaw=b.yaw;found=true;break;
+        }
+        check(found,"Missing gate model origin");
     }
     check(out.size()==4,"Unexpected initial spawn count");
     return out;
@@ -64,7 +118,7 @@ vector<Vec> starts(string_view text,vector<Vec>& entrances,Vec& wallBuy) {
 using Images=unordered_map<string,unsigned>;
 // Some world materials carry their own image descriptors. Other slots point
 // outside the material, so keep name-based matches explicitly distinguishable.
-int inlineColor(const Region& r,size_t start,size_t limit,unsigned n,const Images& images,uint64_t& alias) {
+int inlineColor(const Region& r,size_t start,size_t limit,unsigned n,const Images& images,uint64_t& alias,Material& material) {
     if(n<1 || n>16) return -1;
     auto bytes=r.view();
     for(size_t p=start;p+32*n<=min(limit,start+65536);++p) {
@@ -89,9 +143,13 @@ int inlineColor(const Region& r,size_t start,size_t limit,unsigned n,const Image
             auto name=bytes.substr(pos,min<size_t>(192,limit-pos));
             auto end=name.find('\0');
             if(end==string_view::npos) return -1;
-            if(u32(slot+8)==0xa0ab1041) {
-                auto it=images.find(string(name.substr(0,end)));
-                return it==images.end()?-1:int(it->second);
+            auto it=images.find(string(name.substr(0,end)));
+            if(it!=images.end()) {
+                switch(u32(slot+8)) {
+                case 0x04429a80:material.mask=int(it->second);break;
+                case 0x07176bf2:material.occlusion=int(it->second);break;
+                case 0xa0ab1041:return int(it->second);
+                }
             }
             q=pos+end+1+u32(pos-28);
         }
@@ -126,17 +184,32 @@ vector<uint64_t> bindings(const Region& r,size_t p,size_t end,unsigned parts) {
 }
 
 void colorConstants(Material& m,const Region& r,size_t start) {
-    if(start+288>r.data.size()) return;
+    if(start+296>r.data.size()) return;
     // Two observed constant layouts. Skip non-color entries like UV scales.
     Vec tint=r.get<Vec>(r.base+start+232);
-    if(tint[0]==1 && tint[1]==2) tint=r.get<Vec>(r.base+start+264);
+    if(tint[0]==1 && (tint[1]==2 || tint[2]>1)) tint=r.get<Vec>(r.base+start+264);
     for(auto v:tint) if(!isfinite(v) || v<0 || v>1) return;
     if(max({tint[0],tint[1],tint[2]})<.003f) return;
     for(int j=0;j<3;j++) m.tint[j]=sqrt(max(.009f,tint[j]));
+    if(m.mask>=0 && m.image<0) {
+        m.secondary=m.tint;
+        Vec layer=r.get<Vec>(r.base+start+280);
+        for(auto x:layer)if(!isfinite(x) || x<0 || x>1)return;
+        if(r.get<float>(r.base+start+292)==1)
+            for(int j=0;j<3;j++)m.secondary[j]=sqrt(max(.009f,layer[j]));
+    }
 }
 
 void namedImage(Material& m,const Images& images) {
     string name=m.name;
+    // Some decal variants name the colour before the grout in the image
+    // directory and after it in the material table.
+    for(auto color:{"red","brown"}) {
+        string prefix="t7_brick_worn_heavy_grout_"+string(color);
+        if(name.starts_with(prefix))name="t7_brick_worn_"+string(color)+"_heavy_grout"+name.substr(prefix.size());
+    }
+    if(name.starts_with("t7_decal_signage_neon_tube_straight_"))
+        name="t7_decal_signage_neon_tube_straight_01";
     for(int i=0;i<5;i++) {
         for(auto prefix:{"i_","i_mtl_"}) {
             string candidate=prefix+name+"_c";
@@ -147,7 +220,7 @@ void namedImage(Material& m,const Images& images) {
             }
             if(it!=images.end()) {
                 m.image=it->second;
-                m.match=i?Match::variant:Match::name;
+                m.match=name==m.name?Match::name:Match::variant;
                 return;
             }
         }
@@ -162,7 +235,7 @@ vector<Material> materials(const Region& r,const Catalog& catalog,unsigned count
     for(unsigned i=0;i<count;++i) {
         auto& name=catalog.imageName(i);
         auto [it,fresh]=images.emplace(name,i);
-        auto score=[&](unsigned j){return min<uint64_t>(catalog.imagePixels(j),512*512);};
+        auto score=[&](unsigned j){return min<uint64_t>(catalog.imagePixels(j),256*256);};
         if(!fresh && score(i)>score(it->second)) it->second=i;
     }
     auto data=r.view().substr(0,header-mats);
@@ -184,7 +257,7 @@ vector<Material> materials(const Region& r,const Catalog& catalog,unsigned count
         m.hidden=has("shadowcaster") || has("nodraw") || has("skybox") || has("invisible");
         uint64_t alias=0;
         m.image=inlineColor(r,end+1,i+1<offsets.size()?offsets[i+1]:data.size(),
-                            uint8_t(data[at-48]),images,alias);
+                            uint8_t(data[at-48]),images,alias,m);
         aliases.push_back(alias);
         if(m.image>=0) m.match=Match::slot;
         auto attempt=[&](const string& base,Match kind) {
@@ -198,6 +271,7 @@ vector<Material> materials(const Region& r,const Catalog& catalog,unsigned count
         if(!m.overlay && m.image<0) {
             string base=m.name;
             if(has("brick_worn_heavy_grout_red")) attempt("t7_brick_worn_red_heavy_grout",Match::variant);
+            if(has("brick_worn_heavy_grout_brown")) attempt("t7_brick_worn_brown_heavy_grout",Match::variant);
             if(has("wood_planks_weathered_teak")) attempt("t7_wood_planks_weatherd_teak",Match::variant);
             for(int j=0;j<6 && m.image<0;++j) {
                 size_t cut=base.rfind('_');
@@ -245,6 +319,14 @@ void loadBrushes(World& w,const Region& r) {
               "Invalid brush point range");
         size_t start=brushVerts+first*12;
         first+=n;
+        // In this revision the inline brush models begin with *1, a
+        // volume_fpstool centred on its own origin. These bounds need the
+        // owning entity's transform and contents. Inserting the raw faces
+        // here created a wall through Junction at Y = -4964.
+        constexpr size_t inlineStart=brushTable+56382*112;
+        if(p==inlineStart)check(r.get<Vec>(p)==Vec{-3936,-4964,-774} &&
+                                r.get<Vec>(p+16)==Vec{3936,4964,774},"Unexpected inline brush boundary");
+        if(p>=inlineStart)continue;
         // Observed solid and player clip bits in this zone.
         if(!(r.get<uint32_t>(p+12)&0x10001) || n<6 || n>64) continue;
         Vec lo=r.get<Vec>(p),hi=r.get<Vec>(p+16);
@@ -392,7 +474,7 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
             indices.push_back(base+v+x);
         }
     }
-    if(indices.size()!=count || w.vertices.size()+n>4000000) return {};
+    if(indices.size()!=count || w.vertices.size()+n>6500000) return {};
     if(skin) {
         static_assert(sizeof(Skin)==12);
         unsigned offset=field(40);
@@ -516,6 +598,14 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
         if(!fresh && packages.imagePixels(it->second)<65536 &&
             packages.imagePixels(i)>packages.imagePixels(it->second)) it->second=i;
     }
+    World gate;
+    auto scissor=decodeProp(gate,models,0xbb11794,packages,images,&w.gate.skin);
+    check(scissor.counts.size()==3,"Unrecognized gate mesh");
+    w.gate.vertices=std::move(gate.vertices);
+    w.gate.indices=std::move(gate.indices);
+    w.gate.counts=std::move(scissor.counts);
+    auto tile=images.at("i_mtl_p7_gate_metal_scissor_01_tile01_c");
+    w.gate.images={int(tile),int(tile),int(tile)};
     map<size_t,Prop> cache;
     map<uint64_t,unsigned> materialIds;
     for(size_t i=1;i<headers.size();++i) {
@@ -537,7 +627,7 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
             m.name=segment.substr(q+3,stop-q-4);
             uint64_t alias=0;
             m.image=inlineColor(models,stop,j+1<names.size()?names[j+1]:end,
-                                uint8_t(segment[q-48]),images,alias);
+                                uint8_t(segment[q-48]),images,alias,m);
             if(m.image>=0) m.match=Match::slot;
             else namedImage(m,images);
             if(m.image<0 || m.name.find("signage")!=string::npos) colorConstants(m,models,stop);
@@ -549,6 +639,13 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
     // Only propagate a direct name match to the same shared slot when
     // all direct candidates agree. A variant guess must never propagate.
     map<uint64_t,int> shared;
+    for(auto& m:w.materials) {
+        if(m.image<0 || m.name.find("signage_neon")==string::npos || m.name.ends_with("_off"))continue;
+        auto name=packages.imageName(m.image);
+        if(!name.ends_with("_c"))continue;
+        auto it=images.find(name.substr(0,name.size()-2)+"_e");
+        if(it!=images.end())m.emission=it->second;
+    }
     for(size_t i=0;i<aliases.size();i++) {
         auto& m=w.materials[i];
         if(!aliases[i] || m.match!=Match::name) continue;
@@ -561,6 +658,25 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
         if(m.image<0 && found!=shared.end() && found->second>=0) {
             m.image=found->second;
             m.match=Match::variant;
+        }
+    }
+    // Material masks encode a blend, never an RGB albedo. A shared mask
+    // may be referenced by a wet or damaged variant with the same base.
+    for(auto& m:w.materials) {
+        if(m.image>=0 || m.overlay || m.hidden)continue;
+        string key="i_"+m.name;
+        for(int i=0;i<5;i++) {
+            if(m.mask<0)for(auto suffix:{"_m","_base_m"}) {
+                auto it=images.find(key+suffix);
+                if(it!=images.end()){m.mask=it->second;break;}
+            }
+            if(m.occlusion<0) {
+                auto it=images.find(key+"_o");
+                if(it!=images.end())m.occlusion=it->second;
+            }
+            auto p=key.rfind('_');
+            if(p==string::npos || p<18)break;
+            key.resize(p);
         }
     }
     map<uint64_t,vector<unsigned>> parts;
@@ -576,7 +692,7 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
             float diff=clamp(a,lo[j],hi[j])-a;
             d+=diff*diff;
         }
-        if(d>1250*1250) continue;
+        if(d>12000*12000) continue;
         w.nearby++;
         auto ref=modelsToLod.find(placements.get<uint64_t>(p+88));
         if(ref==modelsToLod.end()) continue;
@@ -707,7 +823,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
           field(0x254)==vertices*12 && field(0x268)==vertices*20 &&
           mesh.get<uint32_t>(elements+indices*2+56)==fixed,"Unsupported zm_zod geometry layout");
     World world;
-    world.spawns=starts(entities.view(),world.entrances,world.wallBuy);
+    world.spawns=starts(entities.view(),world);
     actors(world,characters,body,pistol,packages,imageCount);
     readRig(world,body,strings);
     // Preserve the map weapon rig until the shared hand skeleton is available.
