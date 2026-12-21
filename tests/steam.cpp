@@ -1,0 +1,181 @@
+#include "zone.h"
+#ifndef BO3Z_CPU_ONLY
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#endif
+#include <fcntl.h>
+#include <unistd.h>
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+namespace fs=std::filesystem;
+using namespace std;
+
+struct Input {
+    int fd;
+    explicit Input(const fs::path& path):fd(open(path.c_str(),O_RDONLY|O_CLOEXEC)) {
+        if (fd<0) throw runtime_error("Unable to open "+path.string());
+    }
+    ~Input(){close(fd);}
+};
+
+// Compare decoded bytes across Linux and the NDK's ARM64 build on a PC.
+struct Fingerprint {
+    uint64_t value=14695981039346656037ull;
+    template<class T> void add(const vector<T>& data) {
+        for (auto b:as_bytes(span(data))) value=(value^to_integer<uint8_t>(b))*1099511628211ull;
+    }
+};
+
+#ifndef BO3Z_CPU_ONLY
+struct Surface {
+    static constexpr int side=256;
+    EGLDisplay display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    EGLContext context;
+    EGLSurface surface;
+    Surface() {
+        EGLint fmt[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,
+                      EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,
+                      EGL_DEPTH_SIZE,16,EGL_NONE};
+        EGLint v[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+        EGLint dims[]={EGL_WIDTH,side,EGL_HEIGHT,side,EGL_NONE};
+        EGLConfig config; EGLint count=0;
+        if (!eglInitialize(display,nullptr,nullptr) || !eglChooseConfig(display,fmt,&config,1,&count) || !count)
+            throw runtime_error("Missing EGL configuration.");
+        context=eglCreateContext(display,config,EGL_NO_CONTEXT,v);
+        surface=eglCreatePbufferSurface(display,config,dims);
+        if (!eglMakeCurrent(display,surface,surface,context)) throw runtime_error("EGL context unavailable.");
+        cout << glGetString(GL_RENDERER) << endl;
+    }
+    ~Surface() {
+        eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+        eglDestroySurface(display,surface);
+        eglDestroyContext(display,context);
+        eglTerminate(display);
+    }
+    t7::Bytes pixels() const {
+        t7::Bytes out(side*side*4);
+        glReadPixels(0,0,side,side,GL_RGBA,GL_UNSIGNED_BYTE,out.data());
+        if (glGetError()) throw runtime_error("Readback failed.");
+        return out;
+    }
+    void verifyTexture(const t7::Texture& tex) const {
+        t7::draw(tex,side,side);
+        auto framebuffer=pixels();
+        GLint v[4];
+        glGetIntegerv(GL_VIEWPORT,v);
+        if(v[2]<1 || v[3]<1 || v[0]<0 || v[1]<0 || v[0]+v[2]>side || v[1]+v[3]>side)
+            throw runtime_error("Texture viewport out of bounds");
+        for(int y=0;y<v[3];++y) for(int x=0;x<v[2];++x) {
+            int u=(2*x+1)*tex.width/(2*v[2]);
+            int t=(2*(v[3]-1-y)+1)*tex.height/(2*v[3]);
+            auto src=tex.rgba.begin()+4*(t*tex.width+u);
+            auto dst=framebuffer.begin()+4*((y+v[1])*side+x+v[0]);
+            if(!equal(src,src+4,dst)) throw runtime_error("Texture pixel mismatch");
+        }
+    }
+    size_t coverage(const t7::Mesh& mesh) const {
+        t7::drawMesh(mesh,side,side,0.37f);
+        auto first=pixels();
+        t7::drawMesh(mesh,side,side,1.43f);
+        auto second=pixels();
+        size_t lit=0,changed=0;
+        for(size_t i=0;i<first.size();i+=4) {
+            if(first[i]>32) ++lit;
+            if(first[i]!=second[i]) ++changed;
+        }
+        return changed>8 ? lit : 0;
+    }
+};
+#endif
+
+int main(int argc,char** argv) try {
+    if (argc==3 && string_view(argv[1])=="--script-test") {
+        t7::Scripts scripts;
+        auto p=scripts.select("zm_test",Input(argv[2]).fd);
+        if(p.server.modules!=1 || p.client.modules!=1)
+            throw runtime_error("Incorrect script dependency count");
+        return 0;
+    }
+    if (argc<2 || argc>3) throw runtime_error("usage: steam-test /path/to/zone [map]");
+    fs::path dir=argv[1];
+    t7::Catalog catalog;
+    vector<fs::path> files;
+    for (const auto& f:fs::directory_iterator(dir)) {
+        if (f.is_regular_file() && !f.is_symlink()) files.push_back(f.path());
+    }
+    sort(files.begin(),files.end());
+    size_t ff=0,xp=0;
+    for (const auto& file:files) {
+        if (file.extension()==".ff") {
+            auto result=t7::load(Input(file).fd);
+            if (result.summary.empty()) throw runtime_error(file.string());
+            ++ff;
+        } else if (file.extension()==".xpak") {
+            catalog.mount(file.stem().string(),Input(file).fd);
+            ++xp;
+        }
+    }
+    cout<<ff<<" fastfile directories, "<<xp<<" XPAKs"<<endl;
+    t7::Scripts scripts;
+    scripts.addShared(Input(dir/"core_patch.ff").fd);
+    scripts.addShared(Input(dir/"zm_patch.ff").fd);
+#ifndef BO3Z_CPU_ONLY
+    Surface screen;
+#endif
+    unsigned maps=0,refs=0,images=0,meshes=0,missing=0;
+    for (const auto& file:files) {
+        string name=file.stem().string();
+        if (file.extension()!=".ff" || !name.starts_with("zm_") || name.ends_with("_patch")
+            || name=="zm_common" || name=="zm_levelcommon" || name=="zm_common_all" || name=="zm_patch") continue;
+        if (argc==3 && name!=argv[2]) continue;
+        auto info=catalog.select(name);
+        auto program=scripts.select(name,Input(dir/(name+"_patch.ff")).fd);
+        if (!program.server.entryBytes || !program.client.entryBytes)
+            throw runtime_error("Missing compiled map scripts");
+        cout<<"scripts="<<program.server.modules<<"+"<<program.client.modules
+            <<" matching-symbols="<<program.server.matched+program.client.matched
+            <<"/"<<program.server.imports+program.client.imports<<" ";
+        refs+=info.references; missing+=info.missing;
+        cout<<name<<" refs="<<info.references<<" missing="<<info.missing
+            <<" textures="<<info.images<<" meshes="<<info.meshes<<flush;
+        if (info.images<3 || !info.meshes) throw runtime_error("Missing map data");
+        Fingerprint digest;
+        for (unsigned i:{0u,info.images/2,info.images-1}) {
+            auto texture=catalog.image(i);
+            if (texture.rgba.empty() || texture.rgba.size()!=4ull*texture.width*texture.height)
+                throw runtime_error("Texture read failed");
+            digest.add(texture.rgba);
+#ifndef BO3Z_CPU_ONLY
+            screen.verifyTexture(texture);
+#endif
+            ++images;
+        }
+        unsigned cursor=0;
+        for (unsigned n=0;n<3;) {
+            auto mesh=catalog.nextMesh(cursor);
+            if (mesh.indices.empty() || cursor>256) throw runtime_error("No validated geometry");
+#ifndef BO3Z_CPU_ONLY
+            if(screen.coverage(mesh)<32) throw runtime_error("Mesh render failed");
+#endif
+            digest.add(mesh.xyz);
+            digest.add(mesh.indices);
+            if (!n) cout<<" first="<<mesh.name<<" vertices="<<mesh.xyz.size()/3<<" triangles="<<mesh.indices.size()/3;
+            ++n; ++meshes;
+        }
+        cout<<" candidates="<<cursor<<" sample="<<hex<<digest.value<<dec<<endl;
+        ++maps;
+    }
+    cout<<"maps="<<maps<<" refs="<<refs<<" missing="<<missing<<" textures="<<images
+        <<" rigid meshes="<<meshes<<endl;
+#ifndef BO3Z_CPU_ONLY
+    cout<<"Verified texture pixels and drew each mesh at two angles"<<endl;
+#endif
+    return maps && !missing ? 0 : 1;
+} catch(const exception& e) {
+    cerr<<" error: "<<e.what()<<endl;
+    return 1;
+}

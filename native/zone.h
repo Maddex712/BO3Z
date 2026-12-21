@@ -1,0 +1,68 @@
+#pragma once
+#include <cstdint>
+#include <cstddef>
+#include <string>
+#include <memory>
+#include <functional>
+#include <span>
+#include <vector>
+
+namespace t7 {
+using Bytes = std::vector<uint8_t>;
+struct Texture {
+    std::string name, format;
+    uint32_t width{}, height{};
+    Bytes rgba;
+};
+struct Result {
+    std::string summary;
+    Texture texture;
+};
+struct Mesh {
+    std::string name;
+    std::vector<uint16_t> indices;
+    std::vector<float> xyz;
+};
+struct MapInfo {
+    uint32_t references{}, missing{}, images{}, meshes{};
+};
+struct ScriptStats {
+    unsigned modules{}, includes{}, exports{}, imports{}, matched{}, entryBytes{};
+};
+struct ProgramInfo { ScriptStats server, client; };
+// Caller retains fd. Only the patch's uncompressed block is live during each call.
+void streamPatch(int fd,const std::function<void(std::span<const uint8_t>)>& consume);
+class Scripts {
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+public:
+    Scripts();
+    ~Scripts();
+    void addShared(int patchFd);
+    ProgramInfo select(const std::string& map,int patchFd);
+};
+// A map's own index can contain references to data in other packages.
+// The catalog keeps its own descriptors until destruction.
+class Catalog {
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+public:
+    Catalog();
+    ~Catalog();
+    void mount(std::string name,int fd);
+    MapInfo select(const std::string& package);
+    Texture image(unsigned index) const;
+    // Advances cursor past unsupported mesh layouts, returning only rigid geometry.
+    Mesh nextMesh(unsigned& cursor) const;
+};
+// The caller owns the seekable descriptor. All I/O uses positional reads.
+Result load(int fd, unsigned image = 0);
+struct Source {
+    uint64_t size;
+    virtual void readAt(uint64_t pos, void* dst, size_t n) const = 0;
+    virtual ~Source() = default;
+};
+Result load(const Source& source, unsigned image = 0);
+void draw(const Texture& image, int viewportWidth, int viewportHeight);
+void drawMesh(const Mesh& mesh, int width, int height, float angle);
+}
