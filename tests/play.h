@@ -286,16 +286,28 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     match.update(1.f/60,{.interact=true});
     auto& ritual=game.scripts.ritual;
     check(ritual.active && !game.hasKey && !game.atMagicianTable() && game.inRitualRoom(),"Ritual did not start");
+    using t7::Cue;
+    std::vector<Cue> keySounds;
     for(int i=0;i<1700 && game.health;i++) {
-        if(i==55 || i==315 || i==1270 || i==1650) {
-            auto p=game.map.ritualTrigger;p[2]+=i==1650?0:6;
-            facePoint(p);draw(i==55?"ritual-start":i==315?"ritual-loop":i==1270?"ritual-end":"gateworm");
+        for(auto cue:game.sounds)
+            if(cue==Cue::ritualStart || cue==Cue::ritualEnd || cue==Cue::ritualDeath ||
+               cue==Cue::keyRecombine || cue==Cue::keyPoof)keySounds.push_back(cue);
+        if(i==0 || i==55 || i==1290 || i==1370 || i==1650) {
+            auto expected=i==55?Cue::ritualHum:i>=1370?Cue::wormLoop:Cue::count;
+            check(game.ritualLoopSound()==expected,"Ritual audio out of sync");
+        }
+        sound.play(game);
+        if(i==55 || i==315 || i==1270 || i==1370 || i==1650) {
+            auto p=game.map.ritualTrigger;p[2]+=i==1650?0:i==55?6:83;
+            facePoint(p);draw(i==55?"ritual-start":i==315?"ritual-loop":i==1270?"ritual-end":
+                              i==1370?"worm-reveal":"gateworm");
         }
         if(i==90) {
             float progress=ritual.progress;auto n=game.enemies.size();
             match.pause();
             for(int j=0;j<120;j++)match.update(1.f/60,{});
             check(progress>0 && progress==ritual.progress && n==game.enemies.size(),"Ritual advanced while paused");
+            sound.ambience(0);
             match.start();
         }
         float closest=1e4f;
@@ -320,7 +332,11 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
           game.flags.contains("ritual_magician_complete") && !game.flags.contains("ritual_in_progress"),
           "Missing ritual reward");
     match.update(1.f/60,{.interact=true});
-    check(game.hasWorm && !ritual.relic && !game.atMagicianTable(),"Gateworm collection failed");
+    check(game.hasWorm && !ritual.relic && !game.atMagicianTable() && game.ritualLoopSound()==Cue::count,
+          "Gateworm collection failed");
+    check(keySounds==std::vector<Cue>{Cue::ritualStart,Cue::ritualEnd,Cue::ritualDeath,Cue::keyRecombine,Cue::keyPoof},
+          "Incorrect key sequence");
+    sound.play(game);
     draw("gateworm-taken");
     cout<<"PASS defend magician ritual, pause, return key and collect Gateworm, HP "<<game.health<<endl;
     game.selectDistrict(0);match.start();

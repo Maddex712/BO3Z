@@ -10,6 +10,7 @@ import android.graphics.Typeface;
 import android.graphics.fonts.Font;
 import android.graphics.fonts.FontFamily;
 import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.media.SoundPool;
 import android.net.Uri;
 import android.opengl.GLSurfaceView;
@@ -50,12 +51,13 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private long session;
     private SoundPool audio;
     private int[] sound;
+    private MediaPlayer[] streams;
     private GLSurfaceView view;
     private Overlay overlay;
     private final Controls controls=new Controls();
-    private static final int STATE_SIZE=30;
+    private static final int STATE_SIZE=32;
     private final int[] state=new int[STATE_SIZE],previous=new int[STATE_SIZE];
-    private int transformerStream;
+    private int transformerStream,ritualCue=-1;
     private long clock;
     private int width,height;
     private volatile boolean failed,background;
@@ -147,15 +149,38 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
                 try(ParcelFileDescriptor bank=file(index,"zm_common.all.sabl");
                     ParcelFileDescriptor level=file(index,"zm_zod.all.sabl")){
                     long[] offsets=clips(bank.getFd(),level.getFd());
-                    SoundPool pool=new SoundPool.Builder().setMaxStreams(12).setAudioAttributes(
-                            new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()).build();
+                    AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build();
+                    SoundPool pool=new SoundPool.Builder().setMaxStreams(12).setAudioAttributes(attrs).build();
                     pool.setOnLoadCompleteListener((p,s,status)->Log.i("BO3Z","Sound "+s+" status "+status));
-                    int[] ids=new int[offsets.length/3];
-                    for(int i=0;i<ids.length;i++)if(offsets[3*i+1]>0)
-                        ids[i]=pool.load((offsets[i*3+2]==0?bank:level).getFileDescriptor(),offsets[i*3],offsets[i*3+1],1);
+                    int[] ids=new int[offsets.length/4];
+                    MediaPlayer[] players=new MediaPlayer[ids.length];
+                    for(int i=0;i<ids.length;i++){
+                        long offset=offsets[4*i],length=offsets[4*i+1];
+                        if(length==0)continue;
+                        var fd=(offsets[4*i+2]==0?bank:level).getFileDescriptor();
+                        // SoundPool truncates decoded PCM above 1 MiB. Keep
+                        // long sounds in their original bank, even when looping.
+                        if(offsets[4*i+3]>1048576){
+                            MediaPlayer player=new MediaPlayer();
+                            try {
+                                player.setAudioAttributes(attrs);
+                                player.setDataSource(fd,offset,length);
+                                player.prepare();
+                                Log.i("BO3Z","Stream "+i+" duration "+player.getDuration());
+                                players[i]=player;
+                                continue;
+                            }catch(IOException | RuntimeException e){
+                                player.release();
+                                Log.w("BO3Z","Stream "+i+" using short playback",e);
+                            }
+                        }
+                        ids[i]=pool.load(fd,offset,length,1);
+                    }
                     runOnUiThread(()->{
-                        if(isDestroyed() || isFinishing()){pool.release();destroy(game);return;}
-                        session=game;audio=pool;sound=ids;
+                        if(isDestroyed() || isFinishing()){
+                            releaseStreams(players);pool.release();destroy(game);return;
+                        }
+                        session=game;audio=pool;sound=ids;streams=players;
                         showGame(face);
                     });
                     pending=0;
@@ -204,9 +229,13 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             frame(session,width,height,dt,controls.keys,controls.move,controls.strafe,controls.look,controls.pitch,state);
             // Don't redraw a paused, dead or ready screen at the panel refresh rate.
             if(state[0]==1 && !background)view.requestRender();
-            long cues=Integer.toUnsignedLong(state[11]) | ((long)state[23]<<32);
-            for(int i=0;i<sound.length;i++)if((cues&(1L<<i))!=0 && sound[i]!=0)
-                audio.play(sound[i],.65f,.65f,1,0,1);
+            for(int i=0;i<sound.length;i++) {
+                int bits=state[i<32?11:i<64?23:30];
+                if((bits&(1<<(i%32)))==0)continue;
+                if(streams[i]!=null)playStream(streams[i],false);
+                else if(sound[i]!=0)audio.play(sound[i],.65f,.65f,1,0,1);
+            }
+            updateRitualLoop(background?-1:state[31]);
             float gain=background?0:state[26]*.0025f;
             if(gain==0)stopTransformer();
             else if(transformerStream==0 && sound[state[27]]!=0)
@@ -370,6 +399,31 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             if(!message.isEmpty())line(c,message,w/2,h/2+96,24,gold);
         }
     }
+    // MediaPlayer operations stay on the same worker that opened the bank.
+    private static void releaseStreams(MediaPlayer[] players){
+        io.execute(()->{for(MediaPlayer p:players)if(p!=null)p.release();});
+    }
+    private static void playStream(MediaPlayer p,boolean loop){
+        io.execute(()->{
+            float gain=loop?.32f:.65f;
+            p.setVolume(gain,gain);p.setLooping(loop);
+            if(p.isPlaying())p.seekTo(0);
+            p.start();
+        });
+    }
+    private int ritualStream;
+    private void updateRitualLoop(int cue){
+        if(ritualCue==cue)return;
+        if(ritualCue>=0 && streams[ritualCue]!=null){
+            MediaPlayer old=streams[ritualCue];
+            io.execute(()->{if(old.isPlaying())old.pause();old.seekTo(0);});
+        }
+        if(ritualStream!=0){audio.stop(ritualStream);ritualStream=0;}
+        ritualCue=cue;
+        if(cue<0)return;
+        if(streams[cue]!=null)playStream(streams[cue],true);
+        else if(sound[cue]!=0)ritualStream=audio.play(sound[cue],.32f,.32f,2,-1,1);
+    }
     private void stopTransformer(){
         if(transformerStream!=0)audio.stop(transformerStream);
         transformerStream=0;
@@ -378,6 +432,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
         background=true;controls.reset();
         if(view!=null)view.onPause();
         stopTransformer();
+        updateRitualLoop(-1);
         super.onPause();
     }
     @Override protected void onResume(){
@@ -385,6 +440,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
         if(view!=null){view.onResume();view.requestRender();}
     }
     @Override protected void onDestroy(){
+        if(streams!=null)releaseStreams(streams);
         if(audio!=null)audio.release();
         if(session!=0)destroy(session);
         super.onDestroy();

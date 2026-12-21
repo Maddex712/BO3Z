@@ -18,6 +18,10 @@ DETECTIVE = (b"c_zom_detective_viewhands", b"i_viewarm_zom_zod_detective_main_c"
              b"i_c_zom_zod_detective_jacket2_dry_c")
 
 
+RITUAL = (b"i_c_zom_zod_magician_shoes_c", b"i_c_gen_arm_short_skin_c",
+          b"i_c_gen_insidemouth_teeth_c", b"i_c_gen_eye_blue_c")
+
+
 def references(path):
     with path.open("rb") as f:
         _, _, _, count, offset, size = tables(f)
@@ -33,7 +37,7 @@ def references(path):
             raise ValueError("Invalid metadata record")
         record = index[pos:pos+n]
         if path.stem == "zm_zod" or b"i_wpn_t7_pistol_triton_base_" in record or any(
-                part in record for part in DETECTIVE):
+                part in record for part in DETECTIVE + RITUAL):
             yield key
         pos += n
 

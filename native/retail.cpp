@@ -60,7 +60,8 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     bool cargo=rest && rig.size()==273,crane=rest && rig.size()==31;
     bool ritual=rest && rig.size()==45;
     bool stair=rest && (rig.size()==73 || rig.size()==104 || cargo || crane || ritual);
-    bool key=rest && (rig.size()==41 || box || stair || rig.size()==130);
+    bool reveal=rest && (rig.size()==295 || rig.size()==40);
+    bool key=rest && (rig.size()==41 || box || stair || rig.size()==130 || reveal);
     check((key || beast || rig.size()==(rest?(burst?125:126):105)) && start>=240 && start+name.size()<b.size() && string_view((char*)b.data()+start,name.size())==name,
           "Unsupported animation revision");
     auto u16=[&](size_t p){return read<uint16_t>(b,p);};
@@ -68,9 +69,9 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     auto n=read<array<uint16_t,10>>(b,start-200);
     auto last=u16(start-216);
     int channels=n[9];
-    int expected=stair || rig.size()==130?int(rig.size())-1:key?(box?2:1):rest?(burst?117:121):108;
+    int expected=stair || reveal || rig.size()==130?int(rig.size())-1:key?(box?2:1):rest?(burst?117:121):108;
     check(n[1]==(crane || (ritual && last==60)?2:0) &&
-          n[3]==(crane?4:ritual?(last==210?2:1):rig.size()==104?1:0) &&
+          n[3]==(crane?4:ritual?(last==210?2:last==50?8:1):rig.size()==104?1:0) &&
           (beast?(channels>=75 && channels<=194):channels==expected) && n[0]+n[1]+n[2]+n[3]+n[4]==channels &&
           n[5]+n[6]+n[7]+n[8]==channels && last && last<=560,"Unsupported XAnim tracks");
     size_t ids=start+name.size()+1;
@@ -101,7 +102,9 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
             {"amb_zod_stairs_gate_right",Cue::stairRight},{"amb_zod_stairs_open",Cue::step0},
             {"zmb_crane_move_1",Cue::craneMove},{"zmb_crane_move_2",Cue::craneReturn},
             {"zmb_crane_arm_creak",Cue::craneCreak},{"zmb_crane_arm_release",Cue::craneRelease},
-            {"zmb_crane_box_smash",Cue::crateImpact}
+            {"zmb_crane_box_smash",Cue::crateImpact},
+            {"zmb_zod_ritual_key_end",Cue::ritualEnd},{"zmb_zod_ritual_key_recombine",Cue::keyRecombine},
+            {"zmb_zod_ritual_key_poof",Cue::keyPoof}
         };
         for(unsigned i=0;i<b.at(start-48);i++) {
             size_t event=ids+4*channels+16*i;
@@ -250,6 +253,72 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
 const Pose& Clip::sample(float fraction) const {
     return frames.at(size_t(clamp(fraction,0.f,1.f)*(frames.size()-1)+.5f));
 }
+Retail::RitualFrame Retail::ritualFrame(const World& world,const MapProgram::Ritual& state,float time) const {
+    RitualFrame frame;
+    auto loop=[](const Clip& clip,float age)->const Pose& {
+        return clip.sample(fmod(max(0.f,age)/clip.duration(),1.f));
+    };
+    const float age=time-state.started;
+    const float ending=time-state.outcomeAt+ritualEnd.duration();
+    const Pose* master=&ritualStart.frames.front();
+    if(state.complete) {
+        master=ending<ritualEnd.duration()?&ritualEnd.sample(ending/ritualEnd.duration()):
+               &loop(ritualIdle,time-state.outcomeAt);
+        if(ending<keyVanish)frame.key=master;
+    } else if(state.active) {
+        float cycle=age-ritualStart.duration();
+        master=cycle<0?&ritualStart.sample(age/ritualStart.duration()):
+               cycle<ritualLoop.duration()?&ritualLoop.sample(cycle/ritualLoop.duration()):
+               &loop(ritualFast,cycle-ritualLoop.duration());
+        frame.key=master;
+    }
+    // A skin palette maps bind-space positions. Reconstruct the absolute
+    // joint transform before attaching a second animated model to it.
+    auto compose=[](const PoseJoint& parent,const PoseJoint& local) {
+        auto v=rotate(parent.rotation,local.translation);
+        for(int k=0;k<3;k++)v[k]+=parent.translation[k];
+        return PoseJoint{unit(mul(parent.rotation,local.rotation)),v};
+    };
+    auto tag=[&](size_t i) {return compose(master->at(i),world.ritualRig.bind.at(i));};
+    auto attach=[&](Pose& result,const Pose& pose,int index) {
+        auto anchor=tag(index);
+        result.reserve(pose.size());
+        for(auto& j:pose)result.push_back(compose(anchor,j));
+    };
+    // zm_zod_quest.csc links both rewards to tag_ritual_drop. The victim
+    // appears 150 ms after the opening clip, linked to tag_char_jnt.
+    if(!state.complete && (!state.active || age<ritualStart.duration()))frame.pen.push_back(tag(12));
+    float start=age-ritualStart.duration()-.15f;
+    float cycle=start-victimIntro.duration();
+    if((state.active && start>=0) || (state.complete && ending<victimExit)) {
+        const Pose& current=state.complete?victimOutro.sample(ending/victimOutro.duration()):
+                            cycle<0?victimIntro.sample(start/victimIntro.duration()):loop(victimLoop,cycle);
+        float blend=state.complete?ending/.4f:cycle<0?1.f:cycle/.2f;
+        if(blend>=1)attach(frame.victim,current,3);
+        else {
+            // Crossfade around each joint's bind pivot, so rotating a limb
+            // doesn't swing its origin around the base of the pedestal.
+            const Pose& from=state.complete?loop(victimLoop,cycle):victimIntro.frames.back();
+            float t=clamp(blend,0.f,1.f);
+            auto anchor=tag(3);
+            frame.victim.reserve(current.size());
+            for(size_t i=0;i<current.size();++i) {
+                auto& bind=world.victimRig.bind[i];
+                auto a=compose(from[i],bind),b=compose(current[i],bind);
+                float dot=0;
+                for(int k=0;k<4;k++)dot+=a.rotation[k]*b.rotation[k];
+                for(int k=0;k<4;k++)a.rotation[k]=a.rotation[k]*(1-t)+b.rotation[k]*(dot<0?-t:t);
+                a.rotation=unit(mul(unit(a.rotation),conjugate(bind.rotation)));
+                auto offset=rotate(a.rotation,bind.translation);
+                for(int k=0;k<3;k++)a.translation[k]=a.translation[k]*(1-t)+b.translation[k]*t-offset[k];
+                frame.victim.push_back(compose(anchor,a));
+            }
+        }
+    } else if(state.complete && (state.outcomePC || state.relic) && ending>=wormReveal()) {
+        attach(frame.worm,loop(wormIdle,ending),12);
+    }
+    return frame;
+}
 const Pose& Retail::keeperPose(float travel,float swing) const {
     if(swing>0)return keeperAttack.sample(1-swing/keeperAttack.duration());
     return keeperRun.sample(fmod(travel/keeperTravel,1.f));
@@ -374,7 +443,43 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
     };
     ritualStart=keyClip("start",0x6e9cd0f,36);
     ritualLoop=keyClip("loop",0x6ea0195,52);
+    ritualFast=keyClip("loop_fast",0x6ea143d,68);
     ritualEnd=keyClip("end",0x6ea4587,36);
+    ritualIdle=keyClip("end_idle",0x6ea9e09,36);
+    auto& victim=world.victimRig;
+    auto sacrifice=[&](string action,size_t pos) {
+        return decodeClip(victim.rig,victim.tracks,victim.names,
+                          "ai_zombie_zod_ritual_sacrifice_"+action,pos-0x6eaa100,36,&victim.bind);
+    };
+    victimIntro=sacrifice("intro",0x6eaa2d9);
+    victimLoop=sacrifice("loop",0x6f3858d);
+    victimOutro=sacrifice("outro",0x6f4df47);
+    auto& worm=world.wormRig;
+    wormIdle=decodeClip(worm.rig,worm.tracks,worm.names,"ai_zombie_zod_gateworm_idle_loop",
+                        0x6f79a0f-0x6f79000,36,&worm.bind);
+    // The key controls both the sound loop and the client's flag::set events.
+    auto markers=[&](size_t offset,const Clip& clip) {
+        auto& bytes=keyRitual.tracks;
+        auto name=[&](size_t at)->const string& {return keyRitual.names.at(read<unsigned>(bytes,at));};
+        auto end=find(bytes.begin()+offset,bytes.end(),0);
+        check(end!=bytes.end(),"Missing key animation name");
+        size_t notes=(end-bytes.begin())+1+read<uint16_t>(bytes,offset-182)*4;
+        for(unsigned i=0;i<bytes.at(offset-48);i++) {
+            auto at=notes+i*16;
+            auto& kind=name(at);
+            float time=read<float>(bytes,at+4)*clip.duration();
+            if(kind=="call client script function on level") {
+                auto& flag=name(at+12);
+                if(flag=="set_ritual_finished_flag")victimExit=time;
+                if(flag=="set_ritual_key_vanish_flag")keyVanish=time;
+            } else if(kind=="start looping sound" && name(at+8)=="zmb_zod_ritual_key_loop")humStart=time;
+            else if(kind=="stop looping sound" && name(at+8)=="zmb_zod_ritual_key_loop")humStop=time;
+        }
+    };
+    markers(0x6e9cd0f-0x6e9c000,ritualStart);
+    markers(0x6ea4587-0x6e9c000,ritualEnd);
+    check(humStart>0 && humStart<ritualStart.duration() && humStop>0 && humStop<victimExit &&
+          wormReveal()<keyVanish && keyVanish<ritualEnd.duration(),"Missing ritual markers");
     auto& keeper=world.keeperRig;
     keeperHead=keeper.bind.at(70).translation;
     constexpr size_t run=0xefafb58-0xef9e000,attackAt=0xef9edd5-0xef9e000;
@@ -504,7 +609,15 @@ vector<Sample> samples(int fd,int levelFd) {
         check(actual.find(label)!=string::npos && offset<table && length<=table-offset &&
               length>42 && length<8*1024*1024 && block(offset,4)==Bytes{'f','L','a','C'},
               "Unexpected Zombies sound entry");
-        result.push_back({actual,offset,length,fd==levelFd});
+        // FLAC STREAMINFO packs the channel count and total sample count
+        // into a big-endian word. Android SoundPool expands to signed 16-bit.
+        auto info=block(offset,26);
+        check((info[4]&127)==0,"Missing FLAC stream information");
+        uint64_t stream=0;
+        for(int i=18;i<26;i++)stream=(stream<<8)|info[i];
+        auto channels=1+((stream>>41)&7);
+        auto frames=stream&0xfffffffffull;
+        result.push_back({actual,offset,length,fd==levelFd,2*frames*channels});
     };
     // Indices match Cue. The revolver uses the shared pistol report tail.
     add(2551,"wpn_pistol_decay_ext");
@@ -572,6 +685,10 @@ vector<Sample> samples(int fd,int levelFd) {
     add(792,"barrier_down.");
     add(791,"worm_pickup.");
     add(799,"ritual_death.");
+    add(802,"ritual_key_loop.");
+    add(797,"key_recombine.");
+    add(796,"key_poof.");
+    add(790,"worm_lp.");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

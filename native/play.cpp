@@ -79,7 +79,10 @@ extern "C" JNIEXPORT jlongArray JNICALL
 Java_dev_local_bo3z_Play_clips(JNIEnv* env,jclass,jint fd,jint mapFd) {
     try {
         vector<jlong> values;
-        for(auto& s:samples(fd,mapFd)){values.push_back(s.offset);values.push_back(s.length);values.push_back(s.level);}
+        for(auto& s:samples(fd,mapFd)) {
+            values.push_back(s.offset);values.push_back(s.length);
+            values.push_back(s.level);values.push_back(s.pcmBytes);
+        }
         auto a=env->NewLongArray(values.size());
         if(a)env->SetLongArrayRegion(a,0,values.size(),values.data());
         return a;
@@ -116,8 +119,9 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
         }
         a.actors->draw(*a.scene,g,w,h);
         if(a.playing)a.actors->panels(g,w,h);
-        uint64_t events=0;
-        if(a.playing || !g.health)for(auto cue:g.sounds)events|=uint64_t(1)<<int(cue);
+        uint32_t events[3]{};
+        if(a.playing || !g.health)for(auto cue:g.sounds)events[int(cue)/32]|=1u<<(int(cue)%32);
+        auto loop=a.playing?g.ritualLoopSound():Cue::count;
         if(a.playing || !g.health)g.sounds.clear();
         auto gate=g.atGate();
         int table=g.tableAction();auto& ritual=g.scripts.ritual;
@@ -125,15 +129,16 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
                      g.mag,g.reserve,g.burst,g.kills,gate?gate->cost:g.atRevive()?(g.revivePowered()?-g.scripts.revivePrice:-1):
                      g.atWall()?(g.ownsBurst?2:1):0,
                      int(g.reload>0),g.recovery>0?int(ceil(g.recovery)):g.quickRevive?-1:0,
-                     jint(events),g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district,
+                     jint(events[0]),g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district,
                      g.pickupMessage>0?g.pickupId:0,int(ceil(g.doublePoints)),int(ceil(g.instaKill)),
                      g.beast?max(1,int(ceil(g.scripts.mana*Solo::beastTime))):0,
                      g.shockTarget()>=0?4:g.hookTarget()>=0?3:g.nearKey()?2:g.nearPen()?5:
                      table?table:g.basin()>=0?1:0,g.scripts.beastCharges,int(g.hasKey)|(int(g.hasPen)<<1)|(int(g.hasWorm)<<2),
-                     jint(events>>32),g.pulling,int(g.camera.eye[2]),
+                     jint(events[1]),g.pulling,int(g.camera.eye[2]),
                      a.playing?int(g.transformerVolume()*100):0,int(t7::Cue::machineLoop),
                      ritual.active?int(ritual.progress):ritual.outcomePC?(ritual.complete?-2:-3):-1,
-                     ritual.active && !g.inRitualRoom()?max(1,int(ceil(ritual.grace))):0};
+                     ritual.active && !g.inRitualRoom()?max(1,int(ceil(ritual.grace))):0,
+                     jint(events[2]),loop==Cue::count?-1:int(loop)};
         env->SetIntArrayRegion(state,0,std::size(data),data);
     }catch(const exception& e){error(env,e);}
 }

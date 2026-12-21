@@ -4,7 +4,7 @@ Play solo Zombies with a native C++ runtime for Android ARM64 and Linux. BO3Z us
 
 **This is a playable prototype.** Survive waves, earn points, buy the RK5, open gates and collect power-ups. Become the Beast to reach the Summoning Key, grapple onto the Junction balcony, power Quick Revive and open five mechanical staircases. Defend the magician’s ritual against red Keepers to collect the first Gateworm.
 
-The quest currently ends with the magician’s Gateworm. The other rituals, Pack-a-Punch, the Mystery Box, most perks and some enemies are missing. The ritual cutscene and effects are incomplete. Some electrical boxes respond to shocks without powering a device. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
+The quest currently ends with the magician’s Gateworm. The other rituals, Pack-a-Punch, the Mystery Box, most perks and some enemies are missing. The lawyer and Gateworm use their original animations, but some ritual effects are missing. Some electrical boxes respond to shocks without powering a device. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
 
 [Download source](https://github.com/Maddex712/BO3Z/archive/refs/heads/main.zip) · [Build guide](TESTING.md) · [Controls](#controls) · [First match](#first-match)
 
@@ -17,6 +17,8 @@ The quest currently ends with the magician’s Gateworm. The other rituals, Pack
 The download contains source code. Build the app locally and keep your game data private.
 
 ## Setup
+
+**Updating an older prepared folder?** Run [prepare.py](TESTING.md#prepare-the-local-game-directory) again with a new output folder to include the lawyer’s shared textures. Players using the full Steam `zone` directory can keep using it.
 
 ### Android
 

@@ -87,7 +87,8 @@ struct World {
     Model circle;
     int wormGlow=-1;
     std::vector<Placement> defenseSpawns;
-    ViewModel ritualRig;
+    ViewModel ritualRig,victimRig,wormRig;
+    Model victim;
     Model ritualKey,relic;
     std::vector<Placement> keeperSpawns;
     Model crane,cargo,pen,keeper;

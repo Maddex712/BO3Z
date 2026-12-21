@@ -84,7 +84,7 @@ Use Python 3.9 or later with an English Steam installation of the supported buil
 python -B prepare.py "D:\SteamLibrary\steamapps\common\Call of Duty Black Ops III\zone" "..\build\bo3z\BO3Z-Zone"
 ```
 
-The script reads the map and shared XPAK indices, copies the required compressed streams into smaller archives and copies six fastfiles, two index packages and both Zombies sound banks. Textures, meshes and audio retain their original encoding. For older folders, check that both `zm_zod_patch.ff` and `zm_patch.ff` are present. Copy any missing files from the same Steam installation, including `snd/all/zm_zod.all.sabl`. Put the sound bank directly beside `zm_common.all.sabl` in the prepared folder. Keep the entire folder private.
+The script reads the map and shared XPAK indices, copies the required compressed streams into smaller archives and copies six fastfiles, two index packages and both Zombies sound banks. Textures, meshes and audio retain their original encoding. If you have an older folder, run the script again into a new directory so it includes the shared skin, teeth, eye and shoe textures for the ritual. Select that directory on the next launch. Keep the entire folder private.
 
 On first launch, select the prepared directory in Android's folder picker. The app remembers the read permission. A complete local Steam `zone` directory with seekable files also works as input. Loading and menu text use the Android UI while the scene opens. The match renders at 1280 × 720. The single-screen layout targets the upper display.
 
@@ -109,5 +109,7 @@ Try the [first match routes](README.md#first-match). Before powering the alley b
 For the Junction crane, pause during the swing and resume. Verify that the case appears after impact and only a human can take it. Android state entry 20 reports 5 for pickup, 6 for placement, 7 for starting the ritual, 8 for taking the Gateworm and 9 for a missing Summoning Key. Entry 22 holds the Summoning Key in bit 0, Fountain Pen in bit 1 and Gateworm in bit 2. Placing the pen should clear only bit 1. A fresh match should reset the crane and all three bits.
 
 Check the magician’s room from both entrances. Entry 28 reports the defense percentage, −1 when idle, −2 during the ending animation or −3 during a failed attempt. Entry 29 reports seconds left to return. Pause during the defense and verify that progress, damage and enemy spawns freeze. After a failure the pen should stay on the table for a retry. After success the key should return and the Gateworm should be collectible once.
+
+Check that the lawyer appears after the key opens. The Gateworm appears briefly before it becomes collectible. Match entries 11, 23 and 30 carry sound events 0–31, 32–63 and 64–95. Entry 31 selects the key or Gateworm loop and reads −1 while silent. Check that the loop stops on pause, failure, pickup and reset. The `BO3Z` log reports the duration in milliseconds for streams that exceed SoundPool’s decoded buffer.
 
 Keep Steam files, extracted data, captures, build outputs, signing keys and personal paths out of the repository.

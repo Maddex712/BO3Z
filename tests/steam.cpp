@@ -327,7 +327,11 @@ int main(int argc,char** argv) try {
                     throw runtime_error("Invalid magician quest fields");
                 if(w.defenseSpawns.size()!=4 || w.defenseHalf!=t7::Vec{552,381.5f,128} ||
                    assets.ritualStart.frames.size()!=61 || assets.ritualLoop.frames.size()!=31 ||
-                   assets.ritualEnd.frames.size()!=211)
+                   assets.ritualEnd.frames.size()!=211 || assets.ritualFast.frames.size()!=16 ||
+                   assets.ritualIdle.frames.size()!=51 || assets.victimIntro.frames.size()!=417 ||
+                   assets.victimLoop.frames.size()!=129 || assets.victimOutro.frames.size()!=102 ||
+                   assets.wormIdle.frames.size()!=406 || assets.ritualEnd.events.size()!=3 ||
+                   abs(assets.victimExit-55.f/30)>.001f || abs(assets.keyVanish-175.f/30)>.001f)
                     throw runtime_error("Unexpected magician defense assets");
                 if(script.spawnInterval(1)!=2.f || abs(script.spawnInterval(2)-1.9f)>.0001f ||
                    abs(script.spawnInterval(10)-1.260499f)>.0001f || script.spawnInterval(75)!=.1f)
@@ -341,11 +345,24 @@ int main(int argc,char** argv) try {
                 if(r.active || r.outcomePC || r.complete || r.relic || !r.powerups || r.barrier ||
                    r.event!="ritual_magician_fail" || c.ritualState!=1 || r.progress!=0)
                     throw runtime_error("Cannot retry failed ritual");
+                auto expectScene=[&](float time,bool key,bool victim,bool worm,bool pen=false) {
+                    auto frame=assets.ritualFrame(w,r,time);
+                    if(bool(frame.key)!=key || frame.victim.size()!=(victim?295u:0u) ||
+                       frame.worm.size()!=(worm?40u:0u) || frame.pen.size()!=size_t(pen))
+                        throw runtime_error("Incorrect ritual actors at "+to_string(time));
+                };
+                expectScene(22,false,false,false,true);
                 script.startRitual(25,assets.ritualEnd.duration());
                 int spawns=0;
                 for(int tick=0;tick<1700;tick++) {
                     script.advanceRitual(25+tick/60.f,tick<90 || tick>=240,1,0,spawns%4);
                     spawns+=r.spawn;
+                    float now=25+tick/60.f;
+                    if(tick==90)expectScene(now,true,false,false,true);
+                    if(tick==1320)expectScene(now,true,false,false);
+                    if(tick==200 || tick==965 || tick==990 || tick==1210 || tick==1300)expectScene(now,true,true,false);
+                    if(tick==1370)expectScene(now,true,false,true);
+                    if(tick==1580 || tick==1670)expectScene(now,false,false,true);
                     if(tick==600 && (!r.active || !r.barrier || r.powerups || r.grace!=5 ||
                        r.duration!=20 || abs(r.progress-50)>.51f))
                         throw runtime_error("Wrong defense progress after reentry");
@@ -355,6 +372,8 @@ int main(int argc,char** argv) try {
                 if(r.event!="ritual_magician_succeed" || !r.relic || r.glow!=2 || r.outcomePC ||
                    r.progress!=100 || c.ritualState!=3 || c.questState!=3 || spawns<10 || spawns>11)
                     throw runtime_error("Incorrect magician reward");
+                r.relic=false;
+                expectScene(54,false,false,false);
                 if(assets.cargo.frames.size()!=356 || assets.crane.frames.size()!=561 ||
                    assets.cargoVisibility.size()!=11 || assets.cargoVisibility[8].first<.75f ||
                    assets.cargoVisibility[8].first!=assets.cargoVisibility[9].second)
@@ -371,8 +390,8 @@ int main(int argc,char** argv) try {
             for(size_t i=0;i<w.hooks.size();i++)if(abs(w.program.hookReady[i]-float(i)*.05f)>.0001f)
                 throw runtime_error("Grapple script timing changed");
             geometry.add(catalog.image(w.wormGlow).rgba);
-            for(auto mesh:{&w.staircase,&w.stairClip,&w.grill,&w.crane,&w.cargo,&w.pen,&w.ritualKey,&w.relic,&w.circle}) {
-                geometry.add(mesh->vertices);geometry.add(mesh->indices);
+            for(auto mesh:{&w.staircase,&w.stairClip,&w.grill,&w.crane,&w.cargo,&w.pen,&w.ritualKey,&w.victim,&w.relic,&w.circle}) {
+                geometry.add(mesh->vertices);geometry.add(mesh->indices);geometry.add(mesh->skin);
                 for(int i:mesh->images)geometry.add(catalog.image(i).rgba);
             }
             geometry.add(w.powerBox.vertices);geometry.add(w.powerBox.indices);
@@ -397,6 +416,8 @@ int main(int argc,char** argv) try {
                            &assets.beastIdle[0],&assets.beastIdle[1],&assets.beastStrike[0],&assets.beastRaise[0],
                            &assets.beastRun[0],&assets.beastShock,&assets.keyIdle,&assets.crane,&assets.cargo,
                            &assets.keeperRun,&assets.keeperAttack,&assets.ritualStart,&assets.ritualLoop,&assets.ritualEnd,
+                           &assets.ritualFast,&assets.ritualIdle,&assets.victimIntro,&assets.victimLoop,
+                           &assets.victimOutro,&assets.wormIdle,
                            &assets.grappleOut,&assets.grapplePull,&assets.grappleIn,&assets.boxStart,&assets.boxIdle}) {
                 if(clip->frames.size()<2 || !(clip->fps>0)) throw runtime_error("Missing XAnim frames");
                 poses+=clip->frames.size();

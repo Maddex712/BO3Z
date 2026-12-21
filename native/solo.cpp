@@ -673,7 +673,18 @@ void Solo::spawnKeeper(World::Placement portal,int index,bool defender) {
     }
     throw runtime_error("Keeper portal has no walkable exit");
 }
-void Solo::updateRitual() {
+Cue Solo::ritualLoopSound() const {
+    const auto& r=scripts.ritual;
+    if(!health)return Cue::count;
+    if(r.active && elapsed-r.started>=assets.humStart)return Cue::ritualHum;
+    if(r.complete && (r.outcomePC || r.relic)) {
+        float ending=elapsed-r.outcomeAt+r.endDuration;
+        if(ending<assets.humStop)return Cue::ritualHum;
+        if(ending>=assets.wormReveal() && inRitualRoom())return Cue::wormLoop;
+    }
+    return Cue::count;
+}
+void Solo::updateRitual(float previous) {
     auto& r=scripts.ritual;
     if(!r.active && !r.outcomePC)return;
     bool defending=r.active;
@@ -693,13 +704,18 @@ void Solo::updateRitual() {
         sounds.push_back(Cue::barrierDown);
         if(r.complete) {
             activate("ritual_magician_complete");penPlaced=false;
-            sounds.push_back(Cue::ritualEnd);
         }
     }
-    if(!r.active && !r.outcomePC) {
-        hasKey=true;
-        if(r.complete)sounds.push_back(Cue::ritualDeath);
+    // Remaining audio follows the key animation as the script waits.
+    if(r.complete) {
+        float start=r.outcomeAt-r.endDuration;
+        auto emit=[&](float offset,Cue cue) {
+            if(previous<start+offset && elapsed>=start+offset)sounds.push_back(cue);
+        };
+        for(auto [t,cue]:assets.ritualEnd.events)emit(t*r.endDuration,cue);
+        emit(assets.victimExit,Cue::ritualDeath);
     }
+    if(!r.active && !r.outcomePC)hasKey=true;
 }
 void Solo::pursue(Enemy& e) {
     decay(e.hurt);decay(e.cooldown);
@@ -784,7 +800,7 @@ void Solo::tick(Input input) {
     float beforeTick=elapsed;
     elapsed+=dt;
     updateAmbush(beforeTick);
-    updateRitual();
+    updateRitual(beforeTick);
     if(scripts.crane.state) {
         float start=scripts.crane.started;
         for(auto clip:{&assets.crane,&assets.cargo})for(auto [t,cue]:clip->events) {

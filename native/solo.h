@@ -44,6 +44,7 @@ struct Solo {
     bool revivePowered() const;
     int shockTarget() const;
     float transformerVolume() const;
+    Cue ritualLoopSound() const;
     int basin() const;
     bool nearKey() const;
     bool nearPen() const;
@@ -129,7 +130,7 @@ private:
     void updateAmbush(float previous);
     std::vector<int> defenseBag;
     void spawnKeeper(World::Placement portal,int index,bool defender);
-    void updateRitual();
+    void updateRitual(float previous);
     void pursue(Enemy& e);
 };
 }

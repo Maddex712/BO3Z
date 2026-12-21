@@ -8,8 +8,9 @@ enum class Cue { shot,empty,load,hit,kill,hurt,swing,round,death,growl,buy,burst
                  grappleFire,grappleHit,grapplePull,grappleRetract,machineStart,machineLoop,
                  stairLatch,stairLeft,stairRight,step0,step1,step2,step3,step4,step5,
                  craneMove,craneCreak,craneRelease,craneReturn,crateImpact,memento,place,
-                 portalStart,portalEnd,keeperHit,keeperDeath,ritualStart,ritualEnd,barrierUp,barrierDown,worm,ritualDeath,count };
-static_assert(int(Cue::count)<=64,"Android sound events must fit in two jints");
+                 portalStart,portalEnd,keeperHit,keeperDeath,ritualStart,ritualEnd,barrierUp,barrierDown,worm,ritualDeath,
+                 ritualHum,keyRecombine,keyPoof,wormLoop,count };
+static_assert(int(Cue::count)<=96,"Android sound events must fit in three jints");
 struct Clip {
     float fps{};
     std::vector<Pose> frames;
@@ -24,7 +25,15 @@ struct Retail {
     std::vector<std::pair<float,float>> cargoVisibility;
     std::vector<Vec> stairFloor;
     Clip grappleOut,grapplePull,grappleIn,keeperRun,keeperAttack;
-    Clip ritualStart,ritualLoop,ritualEnd;
+    Clip ritualStart,ritualLoop,ritualFast,ritualEnd,ritualIdle;
+    Clip victimIntro,victimLoop,victimOutro,wormIdle;
+    float victimExit=0,keyVanish=0,humStart=0,humStop=0;
+    float wormReveal() const {return victimExit+.25f;}
+    struct RitualFrame {
+        const Pose* key=nullptr;
+        Pose victim,worm,pen;
+    };
+    RitualFrame ritualFrame(const World& world,const MapProgram::Ritual& state,float time) const;
     Vec keeperHead{};
     float keeperStrike=0,keeperTravel=0;
     const Pose& keeperPose(float travel,float swing) const;
@@ -37,6 +46,12 @@ struct Retail {
     Vec head(int id,float stride,float windup) const;
     Pose anchorClaw(const ViewModel& rig,const Pose& clip,Vec target,float reach) const;
 };
-struct Sample {std::string name; uint64_t offset; unsigned length;bool level=false;};
+struct Sample {
+    std::string name;
+    uint64_t offset;
+    unsigned length;
+    bool level=false;
+    uint64_t pcmBytes=0;
+};
 std::vector<Sample> samples(int fd,int levelFd);
 }

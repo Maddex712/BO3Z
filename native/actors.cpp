@@ -21,9 +21,9 @@ uniform vec2 zoom;
 uniform int kind;
 uniform vec4 jRot[110];
 uniform vec3 jPos[110];
-// The crate and Keeper exceed the GLES 3.0 default vertex uniform limit.
-// Either full palette fits within one 16 KiB uniform block.
-layout(std140) uniform WideRig {vec4 cRot[273];vec4 cPos[273];};
+// Full actor rigs exceed the GLES 3.0 default vertex uniform limit.
+// The largest palette fits in one 16 KiB uniform block.
+layout(std140) uniform WideRig {vec4 cRot[295];vec4 cPos[295];};
 uniform bool wideRig;
 uniform float yaw,clockTime,aim,sway,armSide;
 uniform vec3 alignView;
@@ -66,7 +66,11 @@ void main(){
         float z=kind==9?v.x*1.02-10.1:v.x*1.005-.501;
         gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,z,v.x);
     } else {
-        if(kind==5 || kind==8 || kind==12 || kind==13 || kind>=20)surfaceNormal=meshNormal.xyz*2.-1.;
+        if(kind==23) {
+            v=pose(position,0);
+            surfaceNormal=spin(meshNormal.xyz*2.-1.,0);
+        } else if(kind==5 || kind==8 || kind==12 || kind==13 || kind==20 || kind==21)
+            surfaceNormal=meshNormal.xyz*2.-1.;
         else if(kind==0 || kind==10 || kind==11 || kind>=14)skin(v);
         else {
             v=pose(position,39);
@@ -89,6 +93,8 @@ uniform bool eyes;
 uniform vec3 baseTint,layerTint;
 uniform float flinch,kick;
 uniform vec3 eye;
+uniform vec4 ritualLight;
+uniform mat3 axes;
 in vec2 uv;
 in vec3 pos;
 in vec3 surfaceNormal;
@@ -106,7 +112,8 @@ void main(){
     }
     vec4 albedo=texture(colorMap,uv);
     vec3 n=normalize(surfaceNormal);
-    vec3 view=normalize(((kind>=2 && kind<=4) || kind==9)?-pos:eye-pos);
+    bool firstPerson=(kind>=2 && kind<=4) || kind==9;
+    vec3 view=normalize(firstPerson?-pos:eye-pos);
     if(dot(n,view)<0.) n=-n;
     if(eyes){color=vec4(1.,.52,.045,1.);return;}
     vec3 sun=normalize(vec3(-.35,-.48,1.));
@@ -123,13 +130,35 @@ void main(){
         color=vec4(albedo.rgb*mix(.42,2.8,flinch),albedo.a);
         return;
     }
-    if(kind==22) {
-        vec3 glow=texture(metalMap,uv).rgb;
-        color=vec4(albedo.rgb*(.68+.65*diffuse)+spec*.22+glow*vec3(1.,.49,.18)*(1.+flinch),1.);
+    // Use the same light as the room. Viewmodel coordinates are
+    // forward, left, up, while the camera matrix gives right, up, forward.
+    vec3 fire=vec3(0.);
+    if(ritualLight.w>0.) {
+        vec3 delta=ritualLight.xyz-pos;
+        if(firstPerson) {
+            vec3 q=axes*(ritualLight.xyz-eye);
+            delta=vec3(q.z,-q.x,q.y)-pos;
+        }
+        float d2=dot(delta,delta);
+        float glow=max(0.,1.-d2/(ritualLight.w*ritualLight.w));
+        fire=vec3(1.,.15,.035)*glow*glow*(.35+max(0.,dot(n,delta)*inversesqrt(1.+d2)));
+    }
+    if(kind==24) {
+        // The spectacles use a gloss map. Draw the lenses over the eyes.
+        color=vec4(vec3(.28,.35,.41)+spec+fire*.3,.09+.36*rim+.18*albedo.r);
         return;
     }
-    if(kind==20) {
-        color=vec4(albedo.rgb*(.85+.65*diffuse)+spec*.36+flinch*vec3(.46,.24,.05)*(.25+rim),1.);
+    if(kind==25) {
+        color=vec4(vec3(1.,.73,.36)*(.24+.48*diffuse+spec*albedo.r+fire),1.);
+        return;
+    }
+    if(kind==22) {
+        vec3 glow=texture(metalMap,uv).rgb;
+        color=vec4(albedo.rgb*(.68+.65*diffuse+fire)+spec*.22+glow*vec3(1.,.49,.18)*(1.+flinch),1.);
+        return;
+    }
+    if(kind==20 || kind==23) {
+        color=vec4(albedo.rgb*(.85+.65*diffuse+fire)+spec*.36+flinch*vec3(.46,.24,.05)*(.25+rim),1.);
         return;
     }
     if(kind==10 || kind==11) {
@@ -164,10 +193,10 @@ void main(){
     }
     if(albedo.a<.36) discard;
     if(kind==9) {
-        color=vec4(albedo.rgb*(vec3(.77,.66,.88)+diffuse)+vec3(.38,.16,.52)*rim+.28*spec,1.);
+        color=vec4(albedo.rgb*(vec3(.77,.66,.88)+diffuse+fire)+vec3(.38,.16,.52)*rim+.28*spec,1.);
         return;
     }
-    vec3 rgb=albedo.rgb*(vec3(.59,.66,.78)+vec3(.72,.61,.44)*diffuse);
+    vec3 rgb=albedo.rgb*(vec3(.59,.66,.78)+vec3(.72,.61,.44)*diffuse+fire);
     if(kind>=2 && kind<=4){
         if(kind==2) {
             vec3 metal=texture(metalMap,uv).rgb;
@@ -215,16 +244,16 @@ struct Buffer {
 }
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
-    Buffer bodies[2],heads[2],gun,hands,burst,gate,keeper,ritualKey,relic,circle;
+    Buffer bodies[2],heads[2],gun,hands,burst,gate,keeper,ritualKey,relic,circle,victim;
     Buffer tentacles[2],key,gargoyle,powerBox,stairs,grill,crane,cargo,pen;
     GLuint wideBuffer=0;
     void widePalette(const Pose& pose) {
-        array<Quat,546> joints{};
-        if(pose.size()>273)throw runtime_error("Oversized bone palette");
+        array<Quat,590> joints{};
+        if(pose.size()>295)throw runtime_error("Oversized bone palette");
         for(size_t i=0;i<pose.size();i++) {
             joints[i]=pose.at(i).rotation;
             auto p=pose[i].translation;
-            joints[i+273]={p[0],p[1],p[2],0};
+            joints[i+295]={p[0],p[1],p[2],0};
         }
         glBindBuffer(GL_UNIFORM_BUFFER,wideBuffer);
         glBufferData(GL_UNIFORM_BUFFER,sizeof(joints),joints.data(),GL_STREAM_DRAW);
@@ -267,16 +296,18 @@ struct Actors::Impl {
               const vector<pair<float,float>>* visibility=nullptr,float phase=0) {
         glBindVertexArray(b.vao);
         unsigned first=0,glass=0;
+        size_t pane=&b==&victim?5:6;
         for(size_t i=0;i<b.m->counts.size();++i) {
             if(visibility) {
                 auto [from,to]=visibility->at(i);
                 if(phase<from || phase>=to){first+=b.m->counts[i];continue;}
             }
-            if(kind==14 && i==6) {
+            if((kind==14 || &b==&victim) && i==pane) {
                 glass=first;first+=b.m->counts[i];continue;
             }
             int image=b.m->images[i];
             int part=kind==10 && (i==0 || i==6 || i==7)?11:kind==12 && i==1?13:kind;
+            if(&b==&victim && i==7)part=25;
             if(surfaces) {
                 if(kind==18)part=surfaces[i].mask>=0?14:surfaces[i].occlusion>=0?18:15;
                 else part=i==8?16:i==0 || i==7 || i==10?15:14;
@@ -290,12 +321,12 @@ struct Actors::Impl {
             first+=b.m->counts[i];
         }
         if(glass) {
-            // The two panes cover the animated dial and the pilot lamp.
+            // Glass covers opaque parts of the transformer or the lawyer.
             glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
-            glUniform1i(loc("kind"),17);
-            glBindTexture(GL_TEXTURE_2D,maps.at(b.m->images[6]));
-            glDrawElements(GL_TRIANGLES,b.m->counts[6],GL_UNSIGNED_INT,(void*)(size_t(glass)*4));
+            glUniform1i(loc("kind"),&b==&victim?24:17);
+            glBindTexture(GL_TEXTURE_2D,maps.at(b.m->images[pane]));
+            glDrawElements(GL_TRIANGLES,b.m->counts[pane],GL_UNSIGNED_INT,(void*)(size_t(glass)*4));
             glDepthMask(GL_TRUE);glDisable(GL_BLEND);
         }
     }
@@ -354,7 +385,8 @@ void main(){
     impl->prepare(impl->stairs,world.staircase,catalog,73);
     impl->prepare(impl->pen,world.pen,catalog,0);
     impl->prepare(impl->ritualKey,world.ritualKey,catalog,45);
-    impl->prepare(impl->relic,world.relic,catalog,0,world.wormGlow);
+    impl->prepare(impl->victim,world.victim,catalog,295);
+    impl->prepare(impl->relic,world.relic,catalog,40,world.wormGlow);
     impl->prepare(impl->circle,world.circle,catalog,0);
     impl->prepare(impl->crane,world.crane,catalog,31);
     impl->prepare(impl->cargo,world.cargo,catalog,273);
@@ -445,6 +477,8 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         glUniform2f(r.loc("zoom"),zx,zy);
         glUniform3fv(r.loc("eye"),1,c.eye.data());
         glUniformMatrix3fv(r.loc("axes"),1,GL_FALSE,axes);
+        auto& light=s.map.ritualAnchor.pos;
+        glUniform4f(r.loc("ritualLight"),light[0],light[1],light[2]+32,lit?235:0);
         r.value("clockTime",s.elapsed);
         glUniform3fv(r.loc("origin"),1,s.wall.data());
         glBindTexture(GL_TEXTURE_2D,r.maps.at(r.chalk));
@@ -481,31 +515,35 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             glDepthMask(GL_FALSE);r.draw(r.circle,21);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
             r.value("flinch",0);
         }
-        if(lit) {
-            float age=s.elapsed-rite.started;
-            auto& start=assets.ritualStart;
-            auto& loop=assets.ritualLoop;
-            auto& end=assets.ritualEnd;
-            auto& pose=!rite.active?end.sample(1-(rite.outcomeAt-s.elapsed)/end.duration()):
-                       age<start.duration()?start.sample(age/start.duration()):
-                       loop.sample(fmod((age-start.duration())/loop.duration(),1.f));
-            auto& p=s.map.ritualAnchor;
-            glUniform3fv(r.loc("origin"),1,p.pos.data());
-            r.value("yaw",p.yaw);r.value("flinch",1);
-            r.palette(pose,45);r.draw(r.ritualKey,10);
-            r.value("flinch",0);
+        if((lit || rite.relic || s.penPlaced) && hypot(circle.pos[0]-c.eye[0],circle.pos[1]-c.eye[1])<1600) {
+            auto frame=assets.ritualFrame(s.map,rite,s.elapsed);
+            auto& anchor=s.map.ritualAnchor;
+            glUniform3fv(r.loc("origin"),1,anchor.pos.data());
+            r.value("yaw",anchor.yaw);
+            if(frame.key) {
+                r.value("flinch",1);
+                r.palette(*frame.key,45);r.draw(r.ritualKey,10);
+                r.value("flinch",0);
+            }
+            if(!frame.pen.empty()) {
+                r.palette(frame.pen,1);r.draw(r.pen,23);
+            }
+            if(!frame.victim.empty()) {
+                r.widePalette(frame.victim);
+                glUniform1i(r.loc("wideRig"),1);
+                r.draw(r.victim,0);
+                glUniform1i(r.loc("wideRig"),0);
+            }
+            if(!frame.worm.empty()) {
+                r.value("flinch",rite.glow?.72f+.28f*sin(s.elapsed*4):0);
+                glUniform1i(r.loc("metalMap"),3);
+                glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,r.maps.at(s.map.wormGlow));
+                glActiveTexture(GL_TEXTURE0);
+                r.palette(frame.worm,40);r.draw(r.relic,22);r.value("flinch",0);
+            }
         }
-        if(rite.relic) {
-            auto& p=s.map.penTable;
-            glUniform3fv(r.loc("origin"),1,p.pos.data());
-            r.value("yaw",p.yaw);r.value("flinch",rite.glow?.72f+.28f*sin(s.elapsed*4):0);
-            glUniform1i(r.loc("metalMap"),3);
-            glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,r.maps.at(s.map.wormGlow));
-            glActiveTexture(GL_TEXTURE0);
-            r.draw(r.relic,22);r.value("flinch",0);
-        }
-        if(state.visible || s.penPlaced) {
-            auto& p=s.penPlaced?s.map.penTable:s.map.penDrop;
+        if(state.visible) {
+            auto& p=s.map.penDrop;
             glUniform3fv(r.loc("origin"),1,p.pos.data());
             r.value("yaw",p.yaw);r.value("flinch",state.glow?1:0);
             r.draw(r.pen,20);

@@ -506,7 +506,7 @@ void appendRig(ViewModel& model,const Region& r,size_t name,string_view label,un
     unsigned first=model.rig.size();
     unsigned extra=r.get<uint16_t>(name-382);
     check(r.view().substr(name-r.base).starts_with(label) && r.get<uint8_t>(name-384)+extra==n &&
-          first+n<=273,"Unexpected skeleton");
+          first+n<=295,"Unexpected skeleton");
     model.bind.resize(first+n);
     size_t ids=name+label.size()+1,parents=ids+n*4,rot=parents+n-1;
     size_t offset=rot+8*(n-1),bind=offset+12*(n-1)+5*n-4;
@@ -1104,8 +1104,9 @@ void beastModels(World& w,const Region& arms,const Region& orb,const Region& gar
     w.ritualRig.names=w.bloodhound.names;
     appendRig(w.ritualRig,ritual,0x6c89c49,"p7_fxanim_zm_zod_redemption_key_ritual_mod",45);
     mesh(w.ritualKey,ritual,0x6c8a7b9,"p7_fxanim_zm_zod_redemption_key_ritual_lod0",true);
-    mesh(w.relic,pen,0x6c58364,"p7_zm_zod_gateworm_lod0",false);
-    check(w.ritualKey.counts.size()==20 && w.relic.counts.size()==1,"Unexpected ritual surfaces");
+    mesh(w.relic,pen,0x6c58fe1,"p7_zm_zod_gateworm_lod0",true);
+    check(w.ritualKey.counts.size()==20 && w.relic.counts.size()==2,"Unexpected ritual surfaces");
+    w.relic.images.push_back(images.at("i_mtl_p7_zm_zod_gateworm_c"));
     w.relic.images.push_back(images.at("i_mtl_p7_zm_zod_gateworm_c"));
     appendRig(w.keyRig,orb,0xc602a6e,"p7_fxanim_zm_zod_summoning_key_mod",41);
     mesh(w.summoningKey,orb,0xc6034de,"p7_fxanim_zm_zod_summoning_key_lod",true);
@@ -1174,15 +1175,36 @@ void loadWallBuy(World& w,int fd,Catalog& packages,unsigned imageCount) {
     m.vertices=std::move(tmp.vertices);
     m.indices=std::move(tmp.indices);
     m.counts=std::move(prop.counts);
+    // The reveal model shares ordinary skin, eye, teeth and shoe maps
+    // with core_common. Other materials are local to Shadows of Evil.
+    for(auto name:{"i_c_zom_zod_magician_shoes_c","i_c_gen_arm_short_skin_c",
+                   "i_c_gen_insidemouth_teeth_c","i_c_gen_eye_blue_c"})
+        packages.addImages("core_common",name);
     packages.addImages("core_common","i_viewarm_zom_zod_detective_");
     packages.addImages("core_common","i_c_zom_zod_detective_jacket");
     unsigned end=packages.addImages("core_common","i_wpn_t7_pistol_triton_base_");
     Images images;
     for(unsigned i=0;i<end;i++) {
         auto& name=packages.imageName(i);
-        if(i<imageCount && name!="i_t7_zm_chalk_buy_triton_c") continue;
+        if(i<imageCount && name!="i_t7_zm_chalk_buy_triton_c" &&
+           !name.starts_with("i_c_zom_zod_supp_") && !name.starts_with("i_c_zom_der_richtofen_head_old_"))continue;
         auto [it,added]=images.emplace(name,i);
         if(!added && packages.imagePixels(i)>packages.imagePixels(it->second)) it->second=i;
+    }
+    constexpr const char* layers[]={
+        "zom_zod_supp_formal_pants1_c","zom_zod_supp_formal_pants2_c",
+        "zom_zod_supp_formal_jacket_shirt_tie1_c","zom_zod_supp_formal_jacket_shirt_tie2_c",
+        "zom_zod_magician_shoes_c","zom_zod_supp_lawyer_spectacles2_g",
+        "zom_zod_supp_lawyer_spectacles1_c","zom_zod_supp_lawyer_pocket_watch_g",
+        "zom_zod_supp_lawyer_pocket_chain_c","gen_arm_short_skin_c",
+        "gen_insidemouth_teeth_c","gen_insidemouth_teeth_c","zom_zod_supp_lawyer_head_c",
+        "gen_eye_blue_c","zom_der_richtofen_head_old_hair_c","zom_der_richtofen_head_old_hair_c",
+        "zom_der_richtofen_head_old_lashes_c"};
+    check(w.victim.counts.size()==size(layers),"Unknown lawyer surfaces");
+    for(auto layer:layers) {
+        auto it=images.find(string("i_c_")+layer);
+        check(it!=images.end(),"Missing ritual textures. Prepare a fresh folder from the Steam installation.");
+        w.victim.images.push_back(it->second);
     }
     World arms;
     auto handsLod=decodeProp(arms,hands,0x209e54fa,packages,{},&w.hands.skin);
@@ -1211,13 +1233,17 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region power(0x4f5c800,0x4f77800);
     Region gargoyle(0xc79bc00,0xc79ce00),boxes(0x834f000,0x8450000),grill(0x5cc4900,0x5cca000);
     Region hookIcon(0x57d5300,0x57d64d8);
-    Region pen(0x6c56000,0x6c59000),ritual(0x6c89000,0x6c9a000),ritualClips(0x6e9c000,0x6eaa000);
+    Region pen(0x6c56000,0x6c5d000),ritual(0x6c89000,0x6c9a000),ritualClips(0x6e9c000,0x6eaa200);
+    Region lawyer(0x6d84000,0x6d8c000),victimClips(0x6eaa100,0x6f63000),wormClip(0x6f79000,0x6f88000);
     Region circle(0x205000,0x205400);
     Region keeper(0x5e43000,0x5e48000),red(0xf128000,0xf12c000),keeperClips(0xef9e000,0xefb9000);
     Region arms(0x5416700,0x5605000),orb(0xc602800,0xc604000),keyIdle(0x6e96d00,0x6e97200);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes,&grill,&pen,&keeper,&red,&keeperClips,&ritual,&ritualClips,&circle}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,
+                    &strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes,
+                    &grill,&pen,&keeper,&red,&keeperClips,&ritual,&ritualClips,&circle,&lawyer,&victimClips,
+                    &wormClip}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -1302,6 +1328,20 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     powerModels(world,power,packages,imageCount);
     beastModels(world,arms,orb,gargoyle,boxes,pen,ritual,circle,packages,imageCount);
     world.ritualRig.tracks=std::move(ritualClips.data);
+    world.victimRig.names=world.wormRig.names=world.bloodhound.names;
+    appendRig(world.victimRig,lawyer,0x6d84f06,"c_zom_zod_lawyer_reveal_fb",295);
+    appendRig(world.wormRig,pen,0x6c5c4bd,"p7_zm_zod_relic_magician",40);
+    world.victimRig.tracks=std::move(victimClips.data);
+    world.wormRig.tracks=std::move(wormClip.data);
+    {
+        World bodyMesh;
+        auto parts=decodeProp(bodyMesh,lawyer,0x6d896f2,packages,{},&world.victim.skin);
+        world.victim.vertices=std::move(bodyMesh.vertices);
+        world.victim.indices=std::move(bodyMesh.indices);
+        world.victim.counts=std::move(parts.counts);
+        check(world.victim.counts.size()==17 && world.ritualRig.rig[3].name=="tag_char_jnt" &&
+              world.ritualRig.rig[12].name=="tag_ritual_drop","Invalid ritual model attachments");
+    }
     // The red Keeper shares the bare Keeper surface library. Its own
     // XModel supplies the rig and the red material bindings.
     auto& rig=world.keeperRig;
