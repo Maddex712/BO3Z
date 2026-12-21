@@ -2,7 +2,7 @@
 
 Play solo Zombies with a native C++ runtime for Android ARM64 and Linux. BO3Z uses the map, models, animations and sounds from your own Steam installation of *Call of Duty: Black Ops III*. It runs offline and targets the AYN Thor.
 
-**This is a playable prototype.** Survive waves, earn points, buy the RK5 and Quick Revive, open gates, collect power-ups and use Beast Mode to reach the Summoning Key or grapple onto the Junction balcony. The full quest is unavailable. Electrical switches, rituals, the Mystery Box, special enemies and most perks are missing. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
+**This is a playable prototype.** Survive waves, earn points, buy the RK5 and Quick Revive, open gates, collect power-ups and use Beast Mode to power Quick Revive, reach the Summoning Key or grapple onto the Junction balcony. Electrical boxes respond to lightning, but only Quick Revive has a playable powered interaction. The full quest, rituals, the Mystery Box, special enemies and most perks are missing. Some routes have gaps in collision, some materials lack textures and lighting is approximate. Physical Thor performance and controls are unverified.
 
 [Download source](https://github.com/Maddex712/BO3Z/archive/refs/heads/main.zip) · [Build guide](TESTING.md) · [Controls](#controls) · [First match](#first-match)
 
@@ -34,9 +34,11 @@ Click or press **Enter** to start. The desktop viewer also accepts a prepared `B
 
 ## First match
 
-**Starting Alley** begins with the Bloodhound and 500 points. Face the chalk outline on the right wall beyond the truck to buy the RK5. Quick Revive is on the right past the truck. Earn 750 points to open the first gate into Junction. Walk over glowing drops to collect Max Ammo, Double Points, Insta-Kill or Nuke.
+**Starting Alley** begins with the Bloodhound and 500 points. Face the chalk outline on the right wall beyond the truck to buy the RK5. Earn 750 points to open the first gate into Junction. Walk over glowing drops to collect Max Ammo, Double Points, Insta-Kill or Nuke.
 
-**Summoning Key** — Use the basin on the left of the alley to become the Beast. Melee the chained crate on the truck. Return to your body, walk back to the truck and interact with the floating key. You start with three transformations. Each lasts up to 25 seconds. You recover one charge per round and can use each basin once per round.
+**Quick Revive** — Use the basin on the left of the alley to become the Beast. Turn right toward the yellow electrical box beside the blue machine. Aim at the box and press **RT** or **left click** when you see **Shock**. Its light turns green. Press **X** or **E** to return to your body, then walk to the blue machine to buy Quick Revive for 500 points. Power stays on until the match ends.
+
+**Summoning Key** — While you’re the Beast, melee the chained crate on the truck. Return to your body, walk back to the truck and interact with the floating key. You start with three transformations. Each lasts up to 25 seconds. You recover one charge per round and can use each basin once per round.
 
 **Junction grapple** — Cross the open gate as the Beast, turn back toward the alley and look up at the gargoyle beside the fire escape. Press **LT** or **right click** when the hook appears. If the pull cannot clear the railing, back away and try again.
 

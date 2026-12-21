@@ -56,7 +56,8 @@ void global(Pose& p,const vector<Joint>& rig){
 Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& names,
                 string name,size_t start,size_t delta,const Pose* rest=nullptr) {
     bool burst=rig.size()==125,beast=rest && (rig.size()==107 || rig.size()==75);
-    bool key=rest && rig.size()==41;
+    bool box=rest && rig.size()==3;
+    bool key=rest && (rig.size()==41 || box);
     check((key || beast || rig.size()==(rest?(burst?125:126):105)) && start>=240 && start+name.size()<b.size() && string_view((char*)b.data()+start,name.size())==name,
           "Unsupported animation revision");
     auto u16=[&](size_t p){return read<uint16_t>(b,p);};
@@ -64,7 +65,7 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     auto n=read<array<uint16_t,10>>(b,start-200);
     auto last=u16(start-216);
     int channels=n[9];
-    check(n[1]==0 && n[3]==0 && (key?channels==1:beast?(channels>=75 && channels<=194):channels==(rest?(burst?117:121):108)) && n[0]+n[2]+n[4]==channels &&
+    check(n[1]==0 && n[3]==0 && (key?channels==(box?2:1):beast?(channels>=75 && channels<=194):channels==(rest?(burst?117:121):108)) && n[0]+n[2]+n[4]==channels &&
           n[5]+n[6]+n[7]+n[8]==channels && last && last<512,"Unsupported XAnim tracks");
     size_t ids=start+name.size()+1;
     vector<int> mapped(channels,-1);
@@ -299,6 +300,11 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
             grappleIn=clip("grapple_in",0x545f933);
         }
     }
+    auto& box=world.boxRig;
+    boxStart=decodeClip(box.rig,box.tracks,box.names,"p7_fxanim_zm_zod_power_box_start_anim",
+                        0x844f959-0x8439000,36,&box.bind);
+    boxIdle=decodeClip(box.rig,box.tracks,box.names,"p7_fxanim_zm_zod_power_box_idle_anim",
+                       0x844f6d3-0x8439000,36,&box.bind);
     auto& key=world.keyRig;
     keyIdle=decodeClip(key.rig,key.tracks,key.names,"p7_fxanim_zm_zod_summoning_key_idle_anim",
                        0x6e96eac-0x6e96d00,36,&key.bind);
@@ -399,6 +405,8 @@ vector<Sample> samples(int fd,int levelFd) {
     add(648,"grapple_imp_00.");
     add(651,"grapple_pullin_00.");
     add(653,"grapple_retract.");
+    add(665,"machine_start.");
+    add(664,"machine_loop.");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

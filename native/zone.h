@@ -40,7 +40,18 @@ struct ZoneLink {
     std::string from,to,flag;
     int enabled,sourceWeight,targetWeight;
 };
+struct SwitchBinding { std::string target; int circuit; };
 struct MapProgram {
+    struct Transformer {
+        SwitchBinding binding;
+        float ready=-1,activated=-1;
+        int interact=0,light=0;
+        size_t damagePC=0,powerPC=0;
+        std::string signal,animation,startSound,loopSound;
+    };
+    std::vector<Transformer> switches;
+    std::shared_ptr<const Bytes> transformerCode;
+    bool shockBox(size_t index,float time,std::string weapon,int damage);
     struct Pickup {
         std::string model,label;
         unsigned callback=0;
@@ -81,7 +92,8 @@ struct MapProgram {
     void resumeDistricts(const std::set<std::string>& flags);
 };
 // Runs the map-local startup exports with native zone bindings.
-MapProgram bootZod(int mapPatchFd,int sharedPatchFd,const std::vector<std::string>& districts,size_t hooks);
+MapProgram bootZod(int mapPatchFd,int sharedPatchFd,const std::vector<std::string>& districts,size_t hooks,
+                   const std::vector<SwitchBinding>& switches);
 class Scripts {
     struct Impl;
     std::unique_ptr<Impl> impl;

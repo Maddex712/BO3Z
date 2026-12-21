@@ -15,6 +15,7 @@ public:
             return;
         }
         opened=true;
+        Mix_ReserveChannels(1);
         int count=0;
         for(auto& sample:t7::samples(fd,level)){
             Mix_Chunk* clip=nullptr;
@@ -32,7 +33,21 @@ public:
         SDL_Log("Decoded %d Steam sound clips",count);
     }
     ~Sound(){if(opened){Mix_HaltChannel(-1);clips.clear();Mix_CloseAudio();}}
+    void ambience(float gain) {
+        if(!opened)return;
+        int volume=int(gain*42);
+        if(!volume) {
+            if(Mix_Playing(0))Mix_HaltChannel(0);
+            return;
+        }
+        Mix_Volume(0,volume);
+        if(!Mix_Playing(0)) {
+            auto* clip=clips.at(size_t(t7::Cue::machineLoop)).get();
+            if(clip)Mix_PlayChannel(0,clip,-1);
+        }
+    }
     void play(t7::Solo& game) {
+        ambience(game.transformerVolume());
         if(opened)for(auto cue:game.sounds) {
             auto* clip=clips.at(size_t(cue)).get();
             if(clip)Mix_PlayChannel(-1,clip,0);

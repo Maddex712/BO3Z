@@ -72,7 +72,12 @@ struct World {
     std::vector<Vec> entrances;
     std::array<Model,2> bodies,heads;
     Model revolver,hands;
-    Model burst,gate,summoningKey,gargoyle;
+    Model burst,gate,summoningKey,gargoyle,powerBox;
+    struct Box {Vec pos{},trigger{},light{};float yaw=0;};
+    std::vector<Box> boxes;
+    std::vector<SwitchBinding> switches;
+    std::array<Material,11> boxMaterials;
+    ViewModel boxRig;
     struct Hook {Vec pos;float yaw;};
     std::vector<Hook> hooks;
     Texture hookIcon;
@@ -84,6 +89,7 @@ struct World {
     std::map<std::string,Model> powerModels;
     Vec wallBuy{};
     Vec revive{};
+    int reviveCircuit=0;
     float reviveYaw=0;
     int chalk=-1;
     int metal=-1;

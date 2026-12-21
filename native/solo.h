@@ -40,6 +40,9 @@ struct Solo {
     int stock() const {return burst?120:64;}
     bool atWall() const;
     bool atRevive() const;
+    bool revivePowered() const;
+    int shockTarget() const;
+    float transformerVolume() const;
     int basin() const;
     bool nearKey() const;
     bool beast=false,crateBroken=false,hasKey=false;

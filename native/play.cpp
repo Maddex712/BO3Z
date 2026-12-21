@@ -27,7 +27,7 @@ struct Runtime {
         auto info=catalog.select("zm_zod");
         if(info.missing)throw runtime_error(to_string(info.missing)+" missing map objects. Check the zone folder.");
         world=loadZod(map,catalog,info.images);
-        world.program=bootZod(patch,shared,world.districts,world.hooks.size());
+        world.program=bootZod(patch,shared,world.districts,world.hooks.size(),world.switches);
         logInfo(("Map startup executed "+to_string(world.program.instructions)+" instructions, "+
                  to_string(world.program.waits.size())+" district threads waiting").c_str());
         loadWallBuy(world,core,catalog,info.images);
@@ -121,13 +121,15 @@ Java_dev_local_bo3z_Play_frame(JNIEnv* env,jclass,jlong id,jint w,jint h,jfloat 
         if(a.playing || !g.health)g.sounds.clear();
         auto gate=g.atGate();
         jint data[]={a.playing?1:(!g.health?3:g.elapsed>0?2:0),g.round,g.points,g.health,
-                     g.mag,g.reserve,g.burst,g.kills,gate?gate->cost:g.atRevive()?-g.scripts.revivePrice:g.atWall()?(g.ownsBurst?2:1):0,
+                     g.mag,g.reserve,g.burst,g.kills,gate?gate->cost:g.atRevive()?(g.revivePowered()?-g.scripts.revivePrice:-1):
+                     g.atWall()?(g.ownsBurst?2:1):0,
                      int(g.reload>0),g.recovery>0?int(ceil(g.recovery)):g.quickRevive?-1:0,
                      jint(events),g.alive(),int(g.camera.eye[0]),int(g.camera.eye[1]),g.district,
                      g.pickupMessage>0?g.pickupId:0,int(ceil(g.doublePoints)),int(ceil(g.instaKill)),
                      g.beast?max(1,int(ceil(g.scripts.mana*Solo::beastTime))):0,
-                     g.hookTarget()>=0?3:g.nearKey()?2:g.basin()>=0?1:0,g.scripts.beastCharges,g.hasKey,
-                     jint(events>>32),g.pulling,int(g.camera.eye[2])};
+                     g.shockTarget()>=0?4:g.hookTarget()>=0?3:g.nearKey()?2:g.basin()>=0?1:0,g.scripts.beastCharges,g.hasKey,
+                     jint(events>>32),g.pulling,int(g.camera.eye[2]),
+                     a.playing?int(g.transformerVolume()*100):0,int(t7::Cue::machineLoop)};
         env->SetIntArrayRegion(state,0,std::size(data),data);
     }catch(const exception& e){error(env,e);}
 }

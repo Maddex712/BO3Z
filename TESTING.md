@@ -104,6 +104,6 @@ The desktop test uses a surfaceless GLES context and reads pixels back from Mesa
 
 Use an x86_64 Android emulator with OpenGL ES 3 and a prepared game folder in Documents. Check that the folder choice persists on relaunch and that the map opens without missing assets. Inspect the `BO3Z` log for sound loading errors.
 
-Try the [Summoning Key and Junction grapple routes](README.md#first-match). For grapple debugging, the last three values in the match log are the high sound bits, grapple index (−1 when inactive) and eye height. Check that pausing freezes movement and Beast time. After returning to the basin, confirm the original body position and ammo count.
+Try the [Quick Revive, Summoning Key and Junction grapple routes](README.md#first-match). Before powering the alley box, check that the machine refuses a purchase without deducting points. After the shock, verify that the dial moves and the hum fades as you leave. Match log entries 23–27 (zero-based) show the high sound bits, grapple index (−1 when inactive), eye height, transformer volume and loop cue. Check that pausing freezes movement and Beast time. After returning to the basin, confirm the original body position and ammo count.
 
 Keep Steam files, extracted data, captures, build outputs, signing keys and personal paths out of the repository.

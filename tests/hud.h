@@ -140,12 +140,14 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.instaKill>0)text("INSTA-KILL    "+to_string(int(ceil(s.instaKill))),x,height-38,22,gold,.5f);
             if(s.quickRevive)text("QUICK REVIVE",122,height-128,18,0x83dcff,0);
             if(s.recovery>0)text("REVIVING   "+to_string(int(ceil(s.recovery))),x,y+116,24,cream,.5f);
+            else if(s.shockTarget()>=0)text("LEFT CLICK   SHOCK",x,y+116,24,0xe2b7ff,.5f);
             else if(s.hookTarget()>=0)text("RIGHT CLICK   GRAPPLE",x,y+116,24,0xe2b7ff,.5f);
             else if(s.nearKey())text(s.beast?"V   SMASH CRATE":"E   TAKE SUMMONING KEY",x,y+116,24,gold,.5f);
             else if(s.basin()>=0)text("E   BECOME THE BEAST   /   "+to_string(s.scripts.beastCharges),x,y+116,24,0xe2b7ff,.5f);
             else if(!s.beast) {
             if(auto door=s.atGate())text("E   OPEN GATE  /  "+to_string(door->cost),x,y+116,24,gold,.5f);
-            else if(s.atRevive())text("E   QUICK REVIVE  /  "+to_string(s.scripts.revivePrice),x,y+116,24,gold,.5f);
+            else if(s.atRevive())text(s.revivePowered()?"E   QUICK REVIVE  /  "+to_string(s.scripts.revivePrice):
+                                       "QUICK REVIVE NEEDS POWER",x,y+116,24,gold,.5f);
             else if(s.atWall())text(s.ownsBurst?"E   RK5 AMMO  /  250":"E   BUY RK5  /  500",x,y+116,24,gold,.5f);
             }
             if(s.reload>0) {

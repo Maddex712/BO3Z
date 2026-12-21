@@ -116,7 +116,8 @@ void main(){
     }
     vec3 c=albedo.rgb*light;
     if(emissive==1)c+=vec3(2.3,1.4,.58)*(.65+.35*albedo.r);
-    if(emissive>=2){
+    if(emissive==4)c+=albedo.rgb*vec3(.76,1.22,1.55);
+    else if(emissive>=2){
         vec3 glow=texture(emissionMap,st).rgb;
         c+=emissive==2?glow*tint*3.:glow*glow*tint*vec3(1.8,1.38,.96);
     }
@@ -230,7 +231,7 @@ struct Draw {
     Vec secondary;
     int layer;
     GLuint emission=0,occlusion=0;
-    bool neon=false,keyCrate=false;
+    bool neon=false,keyCrate=false,reviveSign=false;
 };
 }
 
@@ -257,11 +258,14 @@ struct Scene::Impl {
         }
     }
     vector<Light> lights,fixtures;
+    Light reviveLamp{};
+    bool reviveOn=false;
     float positions[12][3]{},power[12][4]{};
     void relight(Vec eye) {
         center=eye;
         auto previous=lights;
         lights=fixtures;
+        if(reviveOn)lights.push_back(reviveLamp);
         auto dist=[&](Vec p){for(int j=0;j<3;j++)p[j]-=eye[j];return dot(p,p);};
         if(lights.size()>12) {
             partial_sort(lights.begin(),lights.begin()+12,lights.end(),[&](const Light& a,const Light& b){
@@ -433,6 +437,8 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,w.indices.size()*sizeof(uint32_t),w.indices.data(),GL_STATIC_DRAW);
     glActiveTexture(GL_TEXTURE0);
     r.fixtures=w.lights;
+    r.reviveLamp={w.revive,{.37f,1.27f,1.85f},115};
+    r.reviveLamp.pos[2]+=72;
     auto upload=[&](int image,bool scalar=false)->GLuint {
         if(image<0)return 0;
         auto [it,fresh]=r.images.try_emplace(make_pair(image,scalar),0);
@@ -470,6 +476,7 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
         bool cutout=model.find("foliage")!=string::npos || model.find("grass_")!=string::npos;
         Draw d{{},{},s.first,s.count,tex,m.overlay,s.transform,bulb,m.tint,cutout,m.secondary,layer};
         d.keyCrate=w.keyCrate.contains(s.transform);
+        d.reviveSign=m.name=="mtl_p7_zm_vending_revive_sign";
         if(layer!=5)d.occlusion=upload(m.occlusion,true);
         if(on)d.emission=upload(m.emission);
         d.neon=m.name.find("signage_neon")!=string::npos;
@@ -501,10 +508,11 @@ Scene::~Scene()=default;
 size_t Scene::textures() const {return impl->images.size();}
 
 unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
-                     const function<void(float,float)>& actors,span<const Vec> pickupLights,bool crateBroken,bool restart) {
+                     const function<void(float,float)>& actors,span<const Vec> pickupLights,bool crateBroken,bool restart,bool reviveOn) {
     auto& r=*impl;
     if(restart)r.visibleCenter={1e6f,1e6f,1e6f};
-    if(r.broken!=crateBroken || (restart && r.center!=r.start)) {
+    if(r.broken!=crateBroken || r.reviveOn!=reviveOn || (restart && r.center!=r.start)) {
+        r.reviveOn=reviveOn;
         r.broken=crateBroken;
         r.lights.clear();
         r.relight(r.broken?c.eye:r.start);
@@ -586,7 +594,8 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
         }
         if(d.layer==4)glUniform3fv(secondary,1,d.secondary.data());
         int source=d.emission && textured?(d.neon?2:3):int(d.lamp);
-        if(source>=2) {
+        if(d.reviveSign && reviveOn)source=4;
+        if(source==2 || source==3) {
             glActiveTexture(GL_TEXTURE3);
             glBindTexture(GL_TEXTURE_2D,d.emission);
             glActiveTexture(GL_TEXTURE0);

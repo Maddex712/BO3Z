@@ -172,7 +172,7 @@ int main(int argc,char** argv) try {
         cout<<" candidates="<<cursor<<" sample="<<hex<<digest.value<<dec<<endl;
         if(name=="zm_zod") {
             auto w=t7::loadZod(Input(file).fd,catalog,info.images);
-            w.program=t7::bootZod(Input(dir/"zm_zod_patch.ff").fd,Input(dir/"zm_patch.ff").fd,w.districts,w.hooks.size());
+            w.program=t7::bootZod(Input(dir/"zm_zod_patch.ff").fd,Input(dir/"zm_patch.ff").fd,w.districts,w.hooks.size(),w.switches);
             if(w.basins.size()!=15 || w.keyCrate.size()!=2 || w.program.keyVisible ||
                w.program.beastCharges!=3 || w.program.mana!=1)throw runtime_error("Beast startup failed");
             {
@@ -279,8 +279,29 @@ int main(int argc,char** argv) try {
             if(w.hooks.size()!=17 || w.program.hookReady.size()!=w.hooks.size() ||
                w.gargoyle.counts.size()!=2 || w.gargoyle.images.size()!=2)
                 throw runtime_error("Incomplete grapple setup");
+            {
+                auto script=w.program;
+                if(script.switches.size()!=16 || w.boxes.size()!=16 || assets.boxIdle.frames.size()!=35 ||
+                   assets.boxStart.frames.size()!=17)throw runtime_error("Missing electrical boxes");
+                for(size_t i=0;i<script.switches.size();i++) {
+                    auto& box=script.switches[i];
+                    if(abs(box.ready-i*.05)>.001 || box.light || box.interact!=2 ||
+                       script.shockBox(i,box.ready-.01f,"zombie_beast_lightning_dwl",1) ||
+                       script.shockBox(i,1,"pistol_burst",1) ||
+                       script.shockBox(i,1,"zombie_beast_lightning_dwl",0))
+                        throw runtime_error("Invalid trigger accepted");
+                    string weapon="zombie_beast_lightning_dwl";
+                    if(i%3)weapon+=to_string(1+i%3);
+                    if(!script.shockBox(i,2,weapon,1) || box.light!=w.switches.at(i).circuit ||
+                       box.signal!="power_on"+to_string(box.light) || box.interact ||
+                       script.shockBox(i,3,weapon,1) || box.activated!=2 || w.program.switches[i].light)
+                        throw runtime_error("Transformer script state mismatch");
+                }
+            }
             for(size_t i=0;i<w.hooks.size();i++)if(abs(w.program.hookReady[i]-float(i)*.05f)>.0001f)
                 throw runtime_error("Grapple script timing changed");
+            geometry.add(w.powerBox.vertices);geometry.add(w.powerBox.indices);
+            for(int i:w.powerBox.images)geometry.add(catalog.image(i).rgba);
             geometry.add(w.gargoyle.vertices);geometry.add(w.gargoyle.indices);
             for(int i:w.gargoyle.images)geometry.add(catalog.image(i).rgba);
             for(float x:{-1.f,-.998f,0.f,.99f,1.f}) {
@@ -300,7 +321,7 @@ int main(int argc,char** argv) try {
                            &assets.burstIdle,&assets.burstFire,&assets.burstReload,&assets.burstEmpty,&assets.melee,
                            &assets.beastIdle[0],&assets.beastIdle[1],&assets.beastStrike[0],&assets.beastRaise[0],
                            &assets.beastRun[0],&assets.beastShock,&assets.keyIdle,
-                           &assets.grappleOut,&assets.grapplePull,&assets.grappleIn}) {
+                           &assets.grappleOut,&assets.grapplePull,&assets.grappleIn,&assets.boxStart,&assets.boxIdle}) {
                 if(clip->frames.size()<2 || !(clip->fps>0)) throw runtime_error("Missing XAnim frames");
                 poses+=clip->frames.size();
             }

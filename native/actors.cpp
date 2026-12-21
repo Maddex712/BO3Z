@@ -63,7 +63,7 @@ void main(){
         gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,z,v.x);
     } else {
         if(kind==5 || kind==8 || kind==12 || kind==13)surfaceNormal=meshNormal.xyz*2.-1.;
-        else if(kind==0 || kind==10 || kind==11)skin(v);
+        else if(kind==0 || kind==10 || kind==11 || kind>=14)skin(v);
         else {
             v=pose(position,39);
             surfaceNormal=spin(meshNormal.xyz*2.-1.,39);
@@ -82,6 +82,7 @@ uniform sampler2D colorMap;
 uniform sampler2D metalMap;
 uniform int kind;
 uniform bool eyes;
+uniform vec3 baseTint,layerTint;
 uniform float flinch,kick;
 uniform vec3 eye;
 in vec2 uv;
@@ -117,6 +118,21 @@ void main(){
     if(kind==10 || kind==11) {
         vec3 brass=kind==11?albedo.rgb:mix(vec3(.32,.175,.04),vec3(.96,.72,.30),albedo.r);
         color=vec4(brass*(.81+.74*diffuse)+spec+vec3(.31,.17,.48)*rim+vec3(.42,.22,.055)*flinch,1.);
+        return;
+    }
+    if(kind>=14) {
+        // Painted and bare metal use a layer mask. The dial, decals and
+        // label are color textures. The pilot light has its own surface.
+        if(kind==17) {
+            color=vec4(albedo.rgb*(.55+diffuse)+.28*spec,.18+.43*rim);
+            return;
+        }
+        if(kind==14)albedo=vec4(mix(baseTint,layerTint,albedo.r),1.);
+        else if(albedo.a<.3)discard;
+        else albedo.rgb*=baseTint;
+        vec3 finish=albedo.rgb*(vec3(.64,.71,.83)+diffuse)+spec*.27+rim*.08;
+        if(kind==16)finish+=flinch>0.?vec3(.18,1.,.5):baseTint;
+        color=vec4(mix(finish,vec3(.22,.27,.36),min(length(eye-pos)*.00047,.55)),1.);
         return;
     }
     if(kind==13) {
@@ -177,7 +193,7 @@ struct Buffer {
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
     Buffer bodies[2],heads[2],gun,hands,burst,gate;
-    Buffer tentacles[2],key,gargoyle;
+    Buffer tentacles[2],key,gargoyle,powerBox;
     map<string,Buffer> power;
     int metal=-1,chalk=-1;
     map<string,GLuint> ui;
@@ -212,16 +228,34 @@ struct Actors::Impl {
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         }
     }
-    void draw(Buffer& b,int kind) {
+    void draw(Buffer& b,int kind,const Material* surfaces=nullptr) {
         glBindVertexArray(b.vao);
-        unsigned first=0;
+        unsigned first=0,glass=0;
         for(size_t i=0;i<b.m->counts.size();++i) {
+            if(surfaces && i==6) {
+                glass=first;first+=b.m->counts[i];continue;
+            }
             int image=b.m->images[i];
-            glUniform1i(loc("kind"),kind==10 && (i==0 || i==6 || i==7)?11:kind==12 && i==1?13:kind);
+            int part=kind==10 && (i==0 || i==6 || i==7)?11:kind==12 && i==1?13:kind;
+            if(surfaces) {
+                part=i==8?16:i==0 || i==7 || i==10?15:14;
+                glUniform3fv(loc("baseTint"),1,surfaces[i].tint.data());
+                glUniform3fv(loc("layerTint"),1,surfaces[i].secondary.data());
+            }
+            glUniform1i(loc("kind"),part);
             glUniform1i(loc("eyes"),image<0);
             if(image>=0) glBindTexture(GL_TEXTURE_2D,maps.at(image));
             glDrawElements(GL_TRIANGLES,b.m->counts[i],GL_UNSIGNED_INT,(void*)(size_t(first)*4));
             first+=b.m->counts[i];
+        }
+        if(glass) {
+            // The two panes cover the animated dial and the pilot lamp.
+            glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+            glUniform1i(loc("kind"),17);
+            glBindTexture(GL_TEXTURE_2D,maps.at(b.m->images[6]));
+            glDrawElements(GL_TRIANGLES,b.m->counts[6],GL_UNSIGNED_INT,(void*)(size_t(glass)*4));
+            glDepthMask(GL_TRUE);glDisable(GL_BLEND);
         }
     }
     void sprite(int kind) {
@@ -275,6 +309,7 @@ void main(){
     impl->prepare(impl->hands,world.hands,catalog,110);
     impl->prepare(impl->gate,world.gate,catalog,0);
     impl->prepare(impl->gargoyle,world.gargoyle,catalog,0);
+    impl->prepare(impl->powerBox,world.powerBox,catalog,3);
     for(auto& [name,model]:world.powerModels)impl->prepare(impl->power[name],model,catalog,0);
     impl->prepare(impl->key,world.summoningKey,catalog,41);
     for(int i=0;i<2;i++)impl->prepare(impl->tentacles[i],world.tentacles[i],catalog,world.beastRig[i].rig.size());
@@ -362,6 +397,21 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             glUniform3fv(r.loc("origin"),1,g.pos.data());
             r.value("yaw",g.yaw);r.draw(r.gate,5);
         }
+        for(size_t i=0;i<s.map.boxes.size();++i) {
+            auto& box=s.map.boxes[i];
+            auto& state=s.scripts.switches.at(i);
+            float dx=box.pos[0]-c.eye[0],dy=box.pos[1]-c.eye[1];
+            if(dx*dx+dy*dy>1200*1200)continue;
+            glUniform3fv(r.loc("origin"),1,box.pos.data());
+            r.value("yaw",box.yaw);
+            r.value("flinch",state.light?1:0);
+            float age=state.light?s.elapsed-state.activated:0;
+            float start=(assets.boxStart.frames.size()-1)/assets.boxStart.fps;
+            float loop=(assets.boxIdle.frames.size()-1)/assets.boxIdle.fps;
+            r.palette(age<start?assets.boxStart.sample(age/start):
+                      assets.boxIdle.sample(fmod((age-start)/loop,1.f)),3);
+            r.draw(r.powerBox,14,s.map.boxMaterials.data());
+        }
         for(size_t i=0;i<s.map.hooks.size();++i) {
             auto& hook=s.map.hooks[i];
             float dx=hook.pos[0]-c.eye[0],dy=hook.pos[1]-c.eye[1];
@@ -393,7 +443,7 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             r.draw(r.bodies[e.id%2],0);
             r.draw(r.heads[(e.id/2)%2],1);
         }
-    },lights,s.crateBroken,!s.district && s.elapsed<.15f);
+    },lights,s.crateBroken,!s.district && s.elapsed<.15f,s.revivePowered());
     glClear(GL_DEPTH_BUFFER_BIT);
     if(s.recovery>0) {
         glBindVertexArray(0);glDisable(GL_DEPTH_TEST);glUseProgram(0);

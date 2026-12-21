@@ -53,7 +53,9 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private GLSurfaceView view;
     private Overlay overlay;
     private final Controls controls=new Controls();
-    private final int[] state=new int[26],previous=new int[26];
+    private static final int STATE_SIZE=28;
+    private final int[] state=new int[STATE_SIZE],previous=new int[STATE_SIZE];
+    private int transformerStream;
     private long clock;
     private int width,height;
     private volatile boolean failed,background;
@@ -205,6 +207,12 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             long cues=Integer.toUnsignedLong(state[11]) | ((long)state[23]<<32);
             for(int i=0;i<sound.length;i++)if((cues&(1L<<i))!=0 && sound[i]!=0)
                 audio.play(sound[i],.65f,.65f,1,0,1);
+            float gain=background?0:state[26]*.0025f;
+            if(gain==0)stopTransformer();
+            else if(transformerStream==0 && sound[state[27]]!=0)
+                transformerStream=audio.play(sound[state[27]],gain,gain,2,-1,1);
+            else if(transformerStream!=0 && state[26]!=previous[26])
+                audio.setVolume(transformerStream,gain,gain);
             if(!Arrays.equals(state,previous) || overlay.values[0]<0) {
                 if(state[0]!=previous[0] || state[4]!=previous[4] || state[12]!=previous[12] ||
                    state[20]!=previous[20] || state[21]!=previous[21] || state[22]!=previous[22] || state[24]!=previous[24])
@@ -301,7 +309,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private final class Overlay extends View {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final String[] pickups={"","MAX AMMO","DOUBLE POINTS","INSTA-KILL","NUKE"};
-        volatile int[] values=new int[26];
+        volatile int[] values=new int[STATE_SIZE];
         Overlay(Typeface f){super(Play.this);values[0]=-1;p.setTypeface(f);p.setShadowLayer(4,1,2,0xff000000);}
         void line(Canvas c,String text,float x,float y,float size,int color){
             p.setTextSize(size);p.setColor(color);c.drawText(text,x,y,p);
@@ -346,17 +354,23 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             }
             if(v[3]<100)line(c,""+v[3]+" HP",173,h-28,22,0xffff6a52);
             String message=v[10]>0?"REVIVING   "+v[10]:
-                    v[20]==3?"LT   GRAPPLE":
+                    v[20]==4?"RT   SHOCK":v[20]==3?"LT   GRAPPLE":
                     v[20]==2?(v[19]>0?"B   SMASH CRATE":"X   TAKE SUMMONING KEY"):
-                    v[20]==1?"X   BECOME THE BEAST   /   "+v[21]:v[19]>0?"":v[8]<0?"X   QUICK REVIVE   "+(-v[8]):
+                    v[20]==1?"X   BECOME THE BEAST   /   "+v[21]:v[19]>0?"":v[8]==-1?"QUICK REVIVE NEEDS POWER":
+                    v[8]<0?"X   QUICK REVIVE   "+(-v[8]):
                     v[8]>2?"X   OPEN GATE   "+v[8]:v[8]==1?"X   RK5   500":v[8]==2?"X   RK5 AMMO   250":
                     v[9]!=0?"RELOADING":v[4]==0 && v[5]==0?"LB   AMMO   500":"";
             if(!message.isEmpty())line(c,message,w/2,h/2+96,24,gold);
         }
     }
+    private void stopTransformer(){
+        if(transformerStream!=0)audio.stop(transformerStream);
+        transformerStream=0;
+    }
     @Override protected void onPause(){
         background=true;controls.reset();
         if(view!=null)view.onPause();
+        stopTransformer();
         super.onPause();
     }
     @Override protected void onResume(){

@@ -178,8 +178,54 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     auto machine=game.map.revive;
     game.camera.yaw=atan2(machine[1]-game.camera.eye[1],machine[0]-game.camera.eye[0]);
     game.camera.pitch=-.18f;
-    draw("machine");
+    draw("machine-off");
     check(game.atRevive() && game.points==500,"Cannot reach Quick Revive");
+    match.update(1.f/60,{.interact=true});
+    check(!game.quickRevive && !game.revivePowered() && game.points==500,"Unpowered purchase");
+    match.start();
+    approachQuest(nearest,false);
+    match.update(1.f/60,{.interact=true});
+    for(int i=0;i<55;i++)match.update(1.f/60,{});
+    auto face=[&](t7::Vec p) {
+        auto eye=game.camera.eye;
+        float x=p[0]-eye[0],y=p[1]-eye[1];
+        game.camera.yaw=atan2(y,x);game.camera.pitch=atan2(p[2]-eye[2],hypot(x,y));
+    };
+    int index=14;
+    auto box=game.map.boxes.at(index).light;
+    face(box);
+    check(game.shockTarget()==index,"No alley transformer from basin");
+    game.camera.yaw+=1;
+    match.update(1.f/60,{.fire=true});
+    check(!game.revivePowered(),"Off-target lightning powered a switch");
+    face(box);
+    for(int i=0;i<52;i++)match.update(1.f/60,{.forward=1});
+    face(box);draw("switch");
+    match.pause();
+    match.update(1.f/60,{.fire=true});
+    check(!game.revivePowered(),"Paused shock");
+    match.start();
+    match.update(1.f/60,{.fire=true});
+    check(game.revivePowered() && game.flags.contains("power_on1") && game.mag==8,"No switch activation");
+    check(find(game.sounds.begin(),game.sounds.end(),t7::Cue::machineStart)!=game.sounds.end(),
+          "Missing transformer sound");
+    sound.play(game);
+    for(int i=0;i<15;i++)match.update(1.f/60,{});
+    draw("switch-shock");
+    for(int i=0;i<48;i++)match.update(1.f/60,{});
+    check(game.transformerVolume()>.7f,"No nearby transformer ambience");
+    sound.play(game);
+    draw("switch-on");
+    check(game.shockTarget()==-1,"Powered switch still targeted");
+    match.update(1.f/60,{.interact=true});
+    check(!game.beast && game.revivePowered() && game.transformerVolume()<.3f,"Bad switch state on return");
+    sound.play(game);
+    machine[2]+=48;
+    for(int i=0;i<200 && !game.atRevive();i++) {
+        face(machine);match.update(1.f/60,{.forward=1});
+    }
+    check(game.atRevive(),"Cannot return to Quick Revive");
+    draw("machine");
     match.update(1.f/60,{.interact=true});
     check(game.quickRevive && !game.atRevive() && !game.points,"Perk purchase failed");
     for(int i=0;i<2300 && !game.recovery && game.health;i++)match.update(1.f/60,{});
@@ -200,8 +246,10 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     for(int i=0;i<1800 && game.health;i++)match.update(1.f/60,{});
     check(match.screen==Screen::dead,"Consumed perk activated twice");
     match.start();
-    check(!game.quickRevive && !game.revivesUsed && game.health==100,"Perk carried into new match");
-    cout<<"PASS Quick Revive purchase, down, pause, recovery, death and restart"<<endl;
+    check(!game.quickRevive && !game.revivesUsed && !game.revivePowered() && game.health==100,"Perk carried into new match");
+    check(game.transformerVolume()==0,"Transformer active after restart");
+    sound.play(game);
+    cout<<"PASS Beast shock, Quick Revive power, purchase, down, pause, recovery, death and restart"<<endl;
     match.update(1.f/60,{.interact=true});
     check(!game.ownsBurst && game.points==500,"Wall buy available across the street");
     for(int i=0;i<146;i++)match.update(1.f/60,{.forward=1});

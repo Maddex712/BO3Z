@@ -162,7 +162,8 @@ ScriptStats resolve(const Registry& common,const Registry& local,const string& r
 // PC v1c opcode aliases used by the supported map exports. Decode locally,
 // never jump to bytecode addresses or install executable code.
 enum class Op {
-    Wait,
+    Wait,DevblockBegin,IW_SingleEndon,IW_SingleWaitTill,IW_SetWaittillVariableFieldCached,
+    ClearParams,JumpOnFalseExpr,JumpOnTrueExpr,Equal,
     CheckClearParams,PreScriptCall,GetZero,GetString,
     ScriptFunctionCall,DecTop,GetByte,IW_GetLevel,
     IW_EvalLevelFieldVariableRef,SetVariableField,End,ScriptMethodThreadCall,
@@ -392,6 +393,41 @@ Op decode(uint16_t op) {
     case 0xe3e:return Op::GetFloat;
     case 0x1df9:return Op::Wait;
     case 0x1ef8:return Op::Jump;
+    // Transformer setup, damage monitor and Beast weapon filter.
+    case 0x49f:case 0x3fa:case 0x45a:case 0xb17:return Op::SafeCreateLocalVariables;
+    case 0x14e0:case 0x154b:case 0x1264:return Op::IW_GetLevel;
+    case 0x1a4a:case 0x82c:case 0x178c:case 0xf93:case 0x1737:case 0xcba:case 0x1d3e:return Op::ScriptMethodCall;
+    case 0x1022:case 0x1f66:case 0x12ca:case 0x114c:case 0xbb7:case 0x557:case 0x9d9:case 0x3da:case 0x99b:case 0xffe:return Op::EvalLocalVariableRefCached;
+    case 0x12bc:case 0x16e3:case 0x58b:case 0x1f0d:case 0x5fa:return Op::SetVariableField;
+    case 0x285:case 0x890:case 0x116:case 0x1c26:case 0x12af:case 0xfb6:case 0x9bb:case 0x153c:case 0x849:case 0xccc:case 0xfd0:case 0xfd3:case 0xd4:case 0x1fe4:return Op::EvalLocalVariableCached;
+    case 0x1ee3:case 0xc45:return Op::FirstArrayKey;
+    case 0xee6:case 0x988:case 0x19ec:case 0x1030:case 0x163a:case 0x73b:case 0x8bc:case 0x171f:return Op::IsDefined;
+    case 0x909:case 0x76a:case 0xaf7:case 0x1ecc:case 0x1ec:case 0x1ed6:case 0x1e16:return Op::JumpOnFalse;
+    case 0x149b:case 0x805:case 0x1c1e:return Op::EvalArray;
+    case 0xc1b:case 0x1b65:return Op::NextArrayKey;
+    case 0x136c:return Op::CastFieldObject;
+    case 0xa4a:return Op::EvalFieldVariable;
+    case 0x389:case 0x96e:case 0x1906:return Op::ScriptMethodThreadCall;
+    case 0x1cfc:return Op::GetFloat;
+    case 0x9f7:return Op::Wait;
+    case 0x4fa:case 0x1cf3:case 0x7d:case 0x89f:return Op::Jump;
+    case 0x113f:return Op::DevblockBegin;
+    case 0x1357:case 0x184f:return Op::IW_EvalSelfFieldVar;
+    case 0x15a5:case 0xd4b:case 0x1172:case 0x215:case 0x1395:case 0x1777:case 0xc7a:case 0x13fb:case 0x11be:case 0x14bf:return Op::GetSelf;
+    case 0x6da:return Op::Plus;
+    case 0x6db:case 0x1f75:case 0xb8d:return Op::GetHash32;
+    case 0x5b6:return Op::IW_SingleEndon;
+    case 0x1091:return Op::IW_SingleWaitTill;
+    case 0x1b01:case 0x8c9:case 0x9ea:case 0x1a6c:case 0x7f3:case 0x1157:case 0x1a1c:return Op::IW_SetWaittillVariableFieldCached;
+    case 0xc:return Op::ClearParams;
+    case 0x5e2:case 0x17b5:return Op::JumpOnFalseExpr;
+    case 0x8c3:return Op::GreaterThan;
+    case 0x7f0:return Op::IW_Notify;
+    case 0x12b:case 0x27:return Op::IW_EvalLevelFieldVariable;
+    case 0xa0b:case 0x917:return Op::JumpOnTrue;
+    case 0x2a3:case 0xc16:case 0x8e3:return Op::Return;
+    case 0x1553:case 0x19bd:case 0xd57:return Op::Equal;
+    case 0xd0a:case 0x183e:return Op::JumpOnTrueExpr;
     default:throw runtime_error("Unimplemented GSC opcode "+to_string(op));
     }
 }
@@ -432,9 +468,12 @@ struct Machine {
     span<const string> districts;
     map<string,Entity> named;
     unsigned districtArray=0;
+    vector<Value> event;
+    bool triggered=false;
+    static constexpr unsigned setup=0xeec8fd1e,transformer=0x7734548b,monitor=0xc5c7aef3,lightning=0x4c03fac9;
 
     void run(unsigned symbol,unsigned depth=0,vector<Value> args={},string self={},
-             const MapProgram::Frame* resume=nullptr) {
+             const MapProgram::Frame* resume=nullptr,unsigned boxIndex=~0u) {
         check(depth<=3,"Nested map thread limit");
         size_t pc=0,stop=0;
         for(size_t p=u(32);p<u(36);p+=20)if(u(p+8)==symbol) {
@@ -465,7 +504,25 @@ struct Machine {
         };
         const bool player=self=="@solo";
         const bool grapple=symbol==0x44f3945c;
-        size_t entities=grapple?out.hookReady.size():districts.size();
+        const bool boxes=symbol==setup || symbol==transformer || symbol==monitor;
+        auto box=boxIndex==~0u?nullptr:&out.switches.at(boxIndex);
+        size_t entities=boxes?out.switches.size():grapple?out.hookReady.size():districts.size();
+        // The monitor retains just the trigger at its first damage wait.
+        // The transformer also has a circuit number live at its flag wait.
+        size_t param=0;
+        if(box && (symbol==monitor || symbol==transformer)) {
+            size_t saved=symbol==monitor?box->damagePC:box->powerPC;
+            if(saved) {
+                check(saved>begin && saved<stop && !(saved&1),"Invalid switch continuation");
+                pc=saved;
+                locals.resize(symbol==monitor?15:2);
+                locals.back()=Entity{boxIndex};
+                if(symbol==transformer) {
+                    locals[0]=box->binding.circuit;
+                    stack.emplace_back(0);
+                }
+            }
+        }
         float readyTime=0;
         int pendingHook=-1;
         auto number=[](const Value& v){return holds_alternative<float>(v)?get<float>(v):float(get<int>(v));};
@@ -479,11 +536,31 @@ struct Machine {
             check(++out.instructions-startCount<=8192 && stack.size()<=12,"GSC startup budget exceeded");
             auto site=pc;auto op=decode(h(pc));pc+=2;
             switch(op) {
+            case Op::DevblockBegin:{
+                size_t next=pc+2+h(pc);
+                check(next<stop && !(next&1),"Bad development block");
+                pc=next;break;
+            }
+            case Op::IW_SingleEndon:case Op::IW_SingleWaitTill:{
+                check(box && symbol==monitor && get<Entity>(pop()).index==boxIndex,"Bad switch listener");
+                unsigned name=get<int>(pop());
+                if(op==Op::IW_SingleEndon)check(name==0xdc8c8404,"Bad switch endon");
+                else {
+                    check(name==0xf9348fda && stack.empty() && !frame,"Unexpected switch wait");
+                    box->damagePC=pc;
+                    return;
+                }
+                break;
+            }
+            case Op::IW_SetWaittillVariableFieldCached:
+                locals.at(field<uint8_t>(b,pc))=event.at(param++);pc+=2;break;
+            case Op::ClearParams:
+                check(param==event.size(),"Incomplete damage parameters");event.clear();break;
             case Op::Wait:{
                 // This initialization thread only waits between registrations.
                 // Schedule the results on the match clock without blocking load.
                 float delay=get<float>(pop());
-                check(grapple && stack.empty() && delay>0 && delay<=1 && pendingHook<0,"Invalid grapple delay");
+                check((grapple || symbol==setup) && stack.empty() && delay>0 && delay<=1 && pendingHook<0,"Bad registration delay");
                 readyTime+=delay;break;
             }
             case Op::CheckClearParams:check(stack.empty(),"Unexpected arguments");break;
@@ -496,7 +573,7 @@ struct Machine {
                 aligned(2);break;
             }
             case Op::PreScriptCall:
-                check(frame<2 && stack.empty(),"Invalid call nesting");++frame;break;
+                check(frame<2 && (stack.empty() || (symbol==lightning && stack.size()==1)),"Invalid call nesting");++frame;break;
             case Op::GetByte:stack.emplace_back(field<uint8_t>(b,pc));pc+=2;break;
             case Op::GetShort:stack.emplace_back(int(h(pc)));pc+=2;break;
             case Op::GetFloat:{
@@ -506,6 +583,7 @@ struct Machine {
                 stack.emplace_back(value);break;
             }
             case Op::GetSelf:
+                if(box) {stack.emplace_back(Entity{boxIndex});break;}
                 check(player,"Unexpected player reference");
                 // Stop before the two background threads. The simulation
                 // schedules round and drain events for this player.
@@ -515,17 +593,29 @@ struct Machine {
             case Op::GetHash32:
                 aligned(4);stack.emplace_back(int(u(pc)));pc+=4;break;
             case Op::IW_Notify:
+                if(symbol==monitor) {
+                    check(frame==1 && get<string>(pop())=="@solo" && unsigned(get<int>(pop()))==0xe22dab6d,
+                          "Unexpected shock notification");
+                    --frame;break;
+                }
                 check(player && frame==1 && stack.size()==2 && get<string>(pop())==self &&
                       unsigned(get<int>(pop()))==0xf0078f48,"Unknown Beast event");
                 out.manaEmpty=true;--frame;break;
             case Op::IW_EvalSelfFieldVar:
-                aligned(4);check(player,"Unknown player");
+                aligned(4);
+                if(box && u(pc)==0x8202763a) {
+                    stack.emplace_back(box->binding.circuit);pc+=4;break;
+                }
+                check(player,"Unknown player");
                 if(u(pc)==0x5e82a563)stack.emplace_back(out.beastCharges);
                 else if(u(pc)==0x39f3c137)stack.emplace_back(out.mana);
                 else throw runtime_error("Unsupported player read");
                 pc+=4;break;
             case Op::Minus:case Op::Plus:case Op::GreaterThan:case Op::LessThanOrEqualTo:{
                 auto rhs=pop(),lhs=pop();
+                if(op==Op::Plus && holds_alternative<string>(lhs)) {
+                    stack.emplace_back(get<string>(lhs)+to_string(get<int>(rhs)));break;
+                }
                 float a=number(lhs),b=number(rhs);
                 if(op==Op::GreaterThan)stack.emplace_back(int(a>b));
                 else if(op==Op::LessThanOrEqualTo)stack.emplace_back(int(a<=b));
@@ -535,9 +625,9 @@ struct Machine {
                 break;
             }
             case Op::GetUndefined:stack.emplace_back(monostate{});break;
-            case Op::NotEqual:{
+            case Op::Equal:case Op::NotEqual:{
                 auto rhs=get<string>(pop());
-                stack.emplace_back(int(get<string>(pop())!=rhs));break;
+                stack.emplace_back(int((get<string>(pop())==rhs)==(op==Op::Equal)));break;
             }
             case Op::GetResolveFunction:{
                 auto f=calls.at(site);
@@ -564,7 +654,12 @@ struct Machine {
                 target=op==Op::IW_EvalSelfFieldVarRef?Ref::Self:Ref::Level;
                 aligned(4);ref=u(pc);pc+=4;break;
             case Op::IW_EvalLevelFieldVariable:
-                aligned(4);check(districtArray && u(pc)==districtArray,"Unknown level array");
+                aligned(4);
+                if(symbol==monitor && u(pc)==0xc1aa5253) {
+                    // No online challenge callbacks in the offline match.
+                    pc+=4;stack.emplace_back(Array::ByName);break;
+                }
+                check(districtArray && u(pc)==districtArray,"Unknown level array");
                 pc+=4;stack.emplace_back(Array::ByName);break;
             case Op::EvalArrayRef:
                 check(target==Ref::Level && ref==districtArray,"Invalid array reference");
@@ -612,17 +707,24 @@ struct Machine {
             case Op::CastFieldObject:
                 check(!stack.empty() && holds_alternative<Entity>(stack.back()),"Invalid script object");break;
             case Op::EvalFieldVariable:
-                aligned(4);check(u(pc)==0xcaae374e,"Unknown district attribute");pc+=4;
+                aligned(4);
+                if(symbol==setup && u(pc)==0xb07228b6) {
+                    pc+=4;stack.emplace_back(out.switches.at(get<Entity>(pop()).index).binding.target);break;
+                }
+                check(u(pc)==0xcaae374e,"Unknown district attribute");pc+=4;
                 check(!grapple,"Invalid grapple field");
                 stack.emplace_back(districts[get<Entity>(pop()).index]);break;
             case Op::IsDefined:stack.emplace_back(int(!holds_alternative<monostate>(pop())));break;
+            case Op::JumpOnFalseExpr:case Op::JumpOnTrueExpr:
             case Op::Jump:case Op::JumpOnTrue:case Op::JumpOnFalse:{
                 int offset=field<int16_t>(b,pc);pc+=2;
-                if(op==Op::Jump || bool(get<int>(pop()))==(op==Op::JumpOnTrue)) {
+                bool expr=op==Op::JumpOnFalseExpr || op==Op::JumpOnTrueExpr;
+                if(op==Op::Jump || bool(get<int>(expr?stack.at(stack.size()-1):pop()))==
+                                   (op==Op::JumpOnTrue || op==Op::JumpOnTrueExpr)) {
                     auto dest=int64_t(pc)+offset;
                     check(dest>=int64_t(begin) && dest<int64_t(stop) && !(dest&1),"Invalid script jump");
                     pc=size_t(dest);
-                }
+                } else if(expr)pop();
                 break;
             }
             case Op::IW_GetLevel:level=true;break;
@@ -641,11 +743,20 @@ struct Machine {
                     receiver=get<string>(pop());
                     check(receiver=="quest_key_pickup","Unknown quest receiver");
                 }
-                if(op==Op::ScriptMethodThreadCall && !level) {
+                unsigned object=~0u;
+                if(boxes && !level && op!=Op::ScriptFunctionCall)object=get<Entity>(pop()).index;
+                else if(op==Op::ScriptMethodThreadCall && !level) {
                     check(!grapple,"Invalid grapple thread");
                     receiver=districts[get<Entity>(pop()).index];
                 }
                 ++pc;aligned(8);
+                if(symbol==lightning && f.symbol==0xc4d5ec1f && f.space==0x215602b6) {
+                    // The offline weapon handle is its asset name. Keep the
+                    // left operand below the result for the following Equal.
+                    check(frame && stack.size()==2 && f.arity==1 && pc+8<=stop && u(pc)==f.symbol,
+                          "Invalid weapon lookup");
+                    --frame;pc+=8;break;
+                }
                 check(frame && stack.size()==f.arity && pc+8<=stop && u(pc)==f.symbol,
                       "Bad map function call");
                 pc+=8;
@@ -653,7 +764,52 @@ struct Machine {
                 auto str=[&](int i){return get<string>(stack.at(i));};
                 auto num=[&](int i){return get<int>(stack.at(i));};
                 Value result=0;
-                if(grapple && hook>=0) {
+                if(boxes && level) {
+                    check(f.space==0xad23e503 && f.symbol==0x1ab5ebec && frame==1,"Unknown switch flag");
+                    if(symbol==setup) {
+                        check(out.initialized && (str(0)=="all_players_spawned" || str(0)=="zones_initialized"),
+                              "Unexpected switch startup");
+                    } else {
+                        check(box && str(0)=="power_on"+to_string(box->binding.circuit) &&
+                              !box->powerPC && locals.size()==2 && get<Entity>(locals[1]).index==boxIndex &&
+                              get<int>(locals[0])==box->binding.circuit,"Bad transformer wait");
+                        box->signal=str(0);box->powerPC=pc;return;
+                    }
+                } else if(symbol==setup && f.space==0xded850b0) {
+                    if(f.symbol==0x99201f25) {
+                        check(str(0)=="use_elec_switch" && str(1)=="targetname","Unknown switch query");
+                        result=Array::Entities;
+                    } else if(f.symbol==0x6ada35ba) {
+                        auto it=find_if(out.switches.begin(),out.switches.end(),[&](auto& s){return s.binding.target==str(0);});
+                        check(it!=out.switches.end() && str(1)=="targetname","Unbound transformer");
+                        result=Entity{unsigned(it-out.switches.begin())};
+                    } else {
+                        check(f.symbol==transformer && get<Entity>(stack.at(0)).index==object,"Invalid switch thread");
+                        out.switches.at(object).ready=readyTime;
+                        run(f.symbol,depth+1,stack,{},nullptr,object);
+                    }
+                } else if(symbol==transformer && box && object==boxIndex) {
+                    if(f.space==0x215602b6 && f.symbol==monitor) {
+                        Machine listener(*out.beastCode,out,fields);
+                        listener.run(monitor,depth+1,stack,{},nullptr,object);
+                    } else if(f.space==0x71e9cb84 && f.symbol==0x74d6b22f) {
+                        if(str(0)=="bminteract")box->interact=num(1);
+                        else if(str(0)=="transformer_light_switch")box->light=num(1);
+                        else throw runtime_error("Unknown transformer client field");
+                    } else if(f.space==0xcc27597 && f.symbol==0x43718187) {
+                        check(get<Entity>(stack.at(1)).index==object,"Mismatched switch animation");
+                        box->animation=str(0);
+                    } else if(f.space==0xded850b0 && f.symbol==0x921a1574)box->startSound=str(0);
+                    else if(f.space==0xded850b0 && f.symbol==0xc2931a36 && num(1)==2)box->loopSound=str(0);
+                    else throw runtime_error("Unknown transformer call");
+                } else if(symbol==monitor && f.space==0x215602b6) {
+                    if(f.symbol==0x8d63f8d0)check(object==boxIndex && num(0)==1,"Bad switch damage mode");
+                    else if(f.symbol==lightning) {
+                        run(lightning,depth+1,stack);result=returnValue;
+                    } else if(f.symbol==0x6e2770d8)result=int(holds_alternative<Array>(stack.at(0)));
+                    else if(f.symbol==0x4fdc0e7d && object==boxIndex && str(0)=="@solo")triggered=true;
+                    else throw runtime_error("Unknown switch damage method");
+                } else if(grapple && hook>=0) {
                     if(f.space==0x71e9cb84 && f.symbol==0x74d6b22f) {
                         check(str(0)=="bminteract" && num(1)==3 && pendingHook<0,"Bad grapple client field");
                         pendingHook=hook;
@@ -761,7 +917,8 @@ struct Machine {
 };
 } // namespace
 
-MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t hooks) {
+MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t hooks,
+                   const vector<SwitchBinding>& switches) {
     auto modules=readModules(fd);
     MapProgram out;
     out.code=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod.gsc").bytecode));
@@ -795,12 +952,39 @@ MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t ho
     Machine beast(*out.beastCode,out,out.serverFields);
     beast.run(0xeaa5b495,0,{},"@solo");
     check(out.mana==1 && out.beastCharges==3,"Unexpected solo Beast setup");
+    out.transformerCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_transformer.gsc").bytecode));
+    set<int> ids;
+    for(auto& binding:switches) {
+        check(ids.insert(binding.circuit).second,"Duplicate circuit");
+        out.switches.emplace_back().binding=binding;
+    }
+    Machine power(*out.transformerCode,out,out.serverFields);
+    power.run(Machine::setup);
+    for(auto& box:out.switches)
+        check(box.ready>=0 && box.interact==2 && box.damagePC && box.powerPC,"Unregistered switch");
     out.questCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_quest.gsc").bytecode));
     Machine quest(*out.questCode,out,out.serverFields);
     quest.run(0x8ac925ef,0,{},"@key");
     check(out.revivePrice>0 && out.revivePrice<10000,"Invalid perk price");
     check(out.initialized && out.waits.size()==3,"Incomplete map setup");
     return out;
+}
+
+bool MapProgram::shockBox(size_t index,float time,string weapon,int damage) {
+    auto& box=switches.at(index);
+    if(box.interact!=2 || !isfinite(time) || time<box.ready)return false;
+    auto trigger=Machine::Entity{unsigned(index)};
+    Machine listener(*beastCode,*this,serverFields);
+    listener.event={damage,string("@solo"),{},{},{},{},{},{},std::move(weapon)};
+    listener.run(Machine::monitor,0,{trigger},{},nullptr,trigger.index);
+    if(!listener.triggered)return false;
+    Machine vm(*transformerCode,*this,serverFields);
+    vm.run(Machine::transformer,0,{trigger},{},nullptr,trigger.index);
+    check(!box.interact && box.light==box.binding.circuit &&
+          box.startSound=="zmb_bm_interaction_machine_start" && box.loopSound=="zmb_bm_interaction_machine_loop" &&
+          box.animation=="p7_fxanim_zm_zod_power_box_bundle","Invalid powered transformer state");
+    box.activated=time;
+    return true;
 }
 
 void MapProgram::revealKey() {

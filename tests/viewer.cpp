@@ -70,7 +70,7 @@ int main(int argc,char** argv) try {
     auto info=catalog.select("zm_zod");
     if(info.missing) throw runtime_error("Missing shared zm_zod XPAK objects");
     auto world=t7::loadZod(File(zone/"zm_zod.ff").fd,catalog,info.images);
-    world.program=t7::bootZod(File(zone/"zm_zod_patch.ff").fd,File(zone/"zm_patch.ff").fd,world.districts,world.hooks.size());
+    world.program=t7::bootZod(File(zone/"zm_zod_patch.ff").fd,File(zone/"zm_patch.ff").fd,world.districts,world.hooks.size(),world.switches);
     cout<<world.program.waits.size()<<" district threads waiting, "<<world.lights.size()<<" map lights"<<endl;
     cout<<"Zod script instructions "<<world.program.instructions<<", links "<<world.program.links.size()
         <<", gates "<<world.gates.size()<<", areas "<<world.volumes.size()<<", entrances "<<world.spawnLocations.size()<<endl;
@@ -299,6 +299,7 @@ int main(int argc,char** argv) try {
             match.update(dt,input);
             if(prev!=match.screen)mouse();
             if(match.screen==Screen::playing || match.screen==Screen::dead)sound.play(game);
+            else sound.ambience(0);
             int w,h;SDL_GL_GetDrawableSize(display.window,&w,&h);
             if(w && h){
                 actors.draw(scene,game,w,h,textured);

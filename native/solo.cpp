@@ -281,6 +281,10 @@ bool Solo::atWall() const {
     float d=distance(wall,camera.eye);
     return d<96 && abs(q[2])<50 && q[0]*cos(camera.yaw)+q[1]*sin(camera.yaw)>d*.55f;
 }
+bool Solo::revivePowered() const {
+    for(auto& box:scripts.switches)if(box.light && box.light==map.reviveCircuit)return true;
+    return false;
+}
 bool Solo::atRevive() const {
     if(quickRevive || recovery || revivesUsed>=3 || !scripts.revivePrice)return false;
     auto q=delta(map.revive,camera.eye);
@@ -342,6 +346,39 @@ int Solo::hookTarget() const {
         }
     }
     return result;
+}
+float Solo::transformerVolume() const {
+    if(!health)return 0;
+    float gain=0;
+    for(size_t i=0;i<map.boxes.size();i++) {
+        auto& box=scripts.switches.at(i);
+        if(!box.light)continue;
+        float fade=clamp((elapsed-box.activated)*2.f,0.f,1.f);
+        auto gap=delta(map.boxes[i].light,camera.eye);
+        gain=max(gain,fade*(1.f-sqrt(dot(gap,gap))/350.f));
+    }
+    return gain;
+}
+int Solo::shockTarget() const {
+    if(!beast || pulling>=0 || cooldown>0)return -1;
+    Vec dir{cos(camera.yaw)*cos(camera.pitch),sin(camera.yaw)*cos(camera.pitch),sin(camera.pitch)};
+    float best=440;
+    int target=-1;
+    for(size_t i=0;i<map.boxes.size();i++) {
+        auto& state=scripts.switches.at(i);
+        if(state.interact!=2 || elapsed<state.ready)continue;
+        auto& b=map.boxes[i];
+        auto v=delta(b.light,camera.eye);
+        float len=sqrt(dot(v,v)),along=dot(v,dir);
+        // Aim at the face of the box. Allow a small margin for stick input,
+        // but trace to the actual fixture so corners still block the shot.
+        if(along<=0 || len>=best || len<1 || len*len-along*along>27*27)continue;
+        if(v[0]*cos(b.yaw)+v[1]*sin(b.yaw)>=0)continue;
+        for(float& x:v)x/=len;
+        if(player.trace(camera.eye,v,len)<len-4)continue;
+        best=len;target=int(i);
+    }
+    return target;
 }
 bool Solo::startPull(int hook) {
     auto& target=map.hooks.at(hook);
@@ -440,7 +477,12 @@ bool Solo::beastInput(Input& in) {
             scripts.revealKey();crateBroken=true;player.breakCrate(true);sounds.push_back(Cue::smash);
         } else fight(true);
     } else if(!cooldown && in.fire) {
-        shock=.8f;cooldown=.8f;sounds.push_back(Cue::zap);fight(false);
+        int target=shockTarget();
+        shock=.8f;cooldown=.8f;sounds.push_back(Cue::zap);
+        if(target>=0 && scripts.shockBox(target,elapsed,"zombie_beast_lightning_dwl",1)) {
+            activate(scripts.switches[target].signal);
+            sounds.push_back(Cue::machineStart);
+        } else fight(false);
     }
     in.interact=in.swapGun=in.supply=in.fire=in.aim=in.melee=in.reload=false;
     return false;
@@ -666,7 +708,7 @@ void Solo::tick(Input input) {
             if(player.grounded())beginSearch();
         }
     } else if(input.interact && atRevive()) {
-        if(points>=scripts.revivePrice) {
+        if(revivePowered() && points>=scripts.revivePrice) {
             points-=scripts.revivePrice;quickRevive=true;sounds.push_back(Cue::buy);
         }
     } else if(input.interact && atWall()) {
