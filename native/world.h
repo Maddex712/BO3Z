@@ -7,7 +7,7 @@ using Vec = std::array<float,3>;
 struct WorldVertex {
     Vec position;
     float u,v;
-    uint32_t color;
+    uint32_t normal; // packed unsigned 10:10:10, high two bits unused here
 };
 struct Surface {
     Vec lo,hi;
@@ -36,7 +36,24 @@ struct Model {
     std::vector<unsigned> counts;
     std::vector<int> images;
 };
+using Quat=std::array<float,4>;
+struct PoseJoint { Quat rotation; Vec translation; };
+using Pose = std::array<PoseJoint,126>;
+struct Joint {
+    std::string name;
+    unsigned parent;
+    Quat rotation;
+    Vec offset;
+};
+struct ViewModel {
+    std::vector<Joint> rig;
+    Pose bind{};
+    Bytes tracks;
+    std::vector<std::string> names;
+};
 struct World {
+    std::vector<Joint> rig;
+    ViewModel bloodhound,rk5;
     std::vector<WorldVertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<Surface> surfaces;
@@ -56,4 +73,6 @@ struct World {
 };
 World loadZod(int fd,const Catalog& packages,unsigned imageCount);
 void loadWallBuy(World&,int coreFd,Catalog& packages,unsigned imageCount);
+std::vector<std::string> scriptNames(std::span<const uint8_t> data);
+float halfFloat(uint16_t bits);
 }

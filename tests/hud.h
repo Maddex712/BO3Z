@@ -37,15 +37,14 @@ class Hud {
         }
     }
 public:
-    Hud() {
+    t7::Actors& actors;
+    Hud(const t7::Retail& assets,t7::Actors& model):actors(model) {
         FT_Library lib;
         if(FT_Init_FreeType(&lib)) throw std::runtime_error("FreeType unavailable");
         FT_Face face=nullptr;
-        for(auto font:{"/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Bold.otf",
-                       "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"}) {
-            if(!FT_New_Face(lib,font,0,&face))break;
+        if(FT_New_Memory_Face(lib,assets.font.data(),assets.font.size(),0,&face)) {
+            FT_Done_FreeType(lib);throw std::runtime_error("Cannot open Steam typeface");
         }
-        if(!face){FT_Done_FreeType(lib);throw std::runtime_error("Install fonts-urw-base35 or fonts-dejavu-core");}
         FT_Set_Pixel_Sizes(face,0,64);
         std::vector<unsigned char> pixels(1024*1024);
         for(int j=0;j<4;++j)for(int i=0;i<4;++i)pixels[j*1024+i]=255;
@@ -115,16 +114,14 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             quad(0,0,width,165,0x940c07,damage,0,0,0,0,0,0);
             quad(0,height,width,-165,0x940c07,damage,0,0,0,0,0,0);
             quad(0,height,width,-146,0x06050a,.63f,0,0,0,0,0,0);
-            text("ROUND",41,height-91,18,cream);
-            text(to_string(s.round),40,height-29,64,red);
-            text(to_string(s.points),122,height-58,35,gold);
+            actors.panels(s,w,h);
+            text(to_string(s.points),142,height-58,35,gold);
             quad(122,height-43,130,7,0x201a1b,.8f);
             quad(122,height-43,1.3f*s.health,7,s.health<40?red:cream,1);
             text(s.burst?"RK5":"BLOODHOUND",width-40,height-91,19,gold,1);
             text(to_string(s.mag),width-107,height-33,61,s.mag<=2?red:cream,1);
             text("/  "+to_string(s.reserve),width-40,height-35,27,cream,1);
-            float pitch=128.f/s.capacity();
-            for(int i=0;i<s.capacity();++i)quad(width-164+pitch*i,height-25,pitch-2,4,i<s.mag?gold:0x635040,1);
+
             if(s.announcement>0 || s.nextRound>0)
                 text(s.nextRound>0?"ROUND CLEAR":"ROUND  "+to_string(s.round),x,85,35,cream,.5f,
                      min(1.f,max(s.announcement,s.nextRound)*2));

@@ -43,18 +43,21 @@ with tempfile.TemporaryDirectory(dir=out) as work:
     cxx = [ndk/"clang++.exe", *common, "-std=c++20", "-Wall", "-Wextra", "-Werror",
            "-isystem", "third_party"]
     run(ndk/"clang.exe", *common, "-c", "third_party/lz4/lz4.c", "-o", tmp/"lz4.o")
-    for name in ("zone", "draw", "scripts", "world", "scene", "walk", "solo", "actors"):
+    gameplay = ("world", "scene", "walk", "solo", "actors", "retail", "play")
+    for name in ("zone", "draw", "scripts", *gameplay):
         run(*cxx, "-c", f"native/{name}.cpp", "-o", tmp/f"{name}.o")
     if options.arm_test:
         run(*cxx, "-static", "-DBO3Z_CPU_ONLY", "-I", "native", "tests/steam.cpp",
-            tmp/"zone.o", tmp/"scripts.o", tmp/"world.o", tmp/"lz4.o", "-lz", "-o", out/"steam-arm64")
+            *(tmp/f"{s}.o" for s in ("zone","scripts","world","retail","walk","solo","lz4")),
+            "-lz", "-o", out/"steam-arm64")
     link = [tmp/"zone.o", tmp/"draw.o", tmp/"scripts.o", tmp/"lz4.o", "-static-libstdc++", "-lz",
             "-lGLESv3", "-lEGL", "-Wl,--no-undefined", "-Wl,-z,max-page-size=16384"]
     run(*cxx, "native/probe.cpp", *link, "-o", out/"t7probe")
-    run(*cxx, "-shared", "native/android.cpp", *link, "-o", tmp/"libbo3z.so")
+    run(*cxx, "-shared", "native/android.cpp", *(tmp/f"{s}.o" for s in gameplay), *link,
+        "-llog", "-o", tmp/"libbo3z.so")
     run(ndk/"llvm-strip.exe", "--strip-unneeded", tmp/"libbo3z.so")
-    run(jdk/"javac.exe", "-encoding", "UTF-8", "--release", "11", "-classpath", platform,
-        "-d", tmp, "android/Lab.java")
+    run(jdk/"javac.exe", "-encoding", "UTF-8", "-parameters", "--release", "11", "-classpath", platform,
+        "-d", tmp, "android/Lab.java", "android/Play.java")
     java("d8.jar", "com.android.tools.r8.D8", "--min-api", 29, "--lib", platform,
          "--output", tmp, *sorted(tmp.rglob("*.class")))
     raw = tmp/"base.apk"
@@ -72,7 +75,7 @@ with tempfile.TemporaryDirectory(dir=out) as work:
             run(jdk/"keytool.exe", "-genkeypair", "-keystore", key, "-storepass", "android",
                 "-keypass", "android", "-alias", "androiddebugkey", "-keyalg", "RSA",
                 "-validity", "3650", "-dname", "CN=Android Debug")
-    apk = out/("BO3Z-AssetLab-x86_64.apk" if emulator else "BO3Z-AssetLab-arm64.apk")
+    apk = out/("BO3Z-Solo-x86_64.apk" if emulator else "BO3Z-Solo-arm64.apk")
     signer = ["apksigner.jar", "com.android.apksigner.ApkSignerTool"]
     java(*signer, "sign", "--ks", key, "--ks-pass", "pass:android", "--ks-key-alias",
          "androiddebugkey", "--out", apk, tmp/"aligned.apk")

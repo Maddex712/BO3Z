@@ -1,5 +1,6 @@
 #include "zone.h"
 #include "world.h"
+#include "solo.h"
 #ifndef BO3Z_CPU_ONLY
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -187,11 +188,44 @@ int main(int argc,char** argv) try {
                 actorVertices+=m->vertices.size();
             }
             if(w.entrances.size()!=4) throw runtime_error("Starting zone entries changed");
+            t7::Retail assets(w,Input(dir/"zm_common.ff").fd,Input(dir/"en_core_ui.ff").fd);
+            auto sounds=t7::samples(Input(dir/"snd/all/zm_common.all.sabl").fd);
+            if(assets.hud.size()!=19 || assets.font.empty() || sounds.size()!=size_t(t7::Cue::count))
+                throw runtime_error("Unexpected HUD or sound bank");
+            geometry.add(assets.font);
+            for(auto& [key,image]:assets.hud) geometry.add(image.rgba);
+            size_t poses=0;
+            for(auto clip:{&assets.walk,&assets.alternate,&assets.attack,&assets.death,&assets.idle,&assets.fire,&assets.reload,
+                           &assets.burstIdle,&assets.burstFire,&assets.burstReload,&assets.burstEmpty,&assets.melee}) {
+                if(clip->frames.size()<2 || !(clip->fps>0)) throw runtime_error("Missing XAnim frames");
+                poses+=clip->frames.size();
+            }
+            t7::Walker player(w);
+            t7::Solo game(player,w,assets);
+            for(int tick=0;tick<180;++tick) {
+                t7::Input input;
+                input.fire=tick==1;
+                input.reload=tick==32;
+                game.advance(1.f/60,input);
+            }
+            vector<t7::Cue> events;
+            for(auto event:game.sounds) if(event==t7::Cue::load || event>=t7::Cue::latch) events.push_back(event);
+            if(events!=vector{t7::Cue::load,t7::Cue::latch,t7::Cue::shellsOut,t7::Cue::shellsIn,t7::Cue::close}
+                || assets.burstReload.events.size()!=2 || assets.burstEmpty.events.size()!=4)
+                throw runtime_error("Reload notify order changed");
+            if(game.alive()!=2 || game.mag!=8 || game.reserve!=31)
+                throw runtime_error("Round one spawn or reload failed");
+            for(int tick=0;tick<1800 && game.health;++tick) game.advance(1.f/60,{});
+            if(game.health) throw runtime_error("No lethal contact at spawn");
+            game.reset();
+            if(game.health!=100 || game.alive() || game.reserve!=32)
+                throw runtime_error("Round reset failed");
             if(w.brushes.size()<33000 || w.placed<4500) throw runtime_error("Placement or collision regression");
             cout<<"world="<<w.checkedSurfaces<<" static="<<w.fixedSurfaces
                 <<" triangles="<<w.fixedTriangles<<" spawns="<<w.spawns.size()
                 <<" props="<<w.placed<<"/"<<w.nearby<<" brushes="<<w.brushes.size()
                 <<" actorVertices="<<actorVertices
+                <<" poses="<<poses<<" hud="<<assets.hud.size()<<" solo=ok"
                 <<" inline="<<matches[1]<<" name="<<matches[2]<<" variant="<<matches[3]
                 <<" neutral="<<matches[0]<<" geometry="<<hex<<geometry.value<<dec<<endl;
         }

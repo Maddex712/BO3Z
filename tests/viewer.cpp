@@ -179,14 +179,16 @@ int main(int argc,char** argv) try {
         return 0;
     }
     t7::loadWallBuy(world,File(zone/"core_common.ff").fd,catalog,info.images);
-    Match match(walker,world);
-    t7::Actors actors(world,catalog);
-    Hud hud;
+    t7::Retail assets(world,File(zone/"zm_common.ff").fd,File(zone/"en_core_ui.ff").fd);
+    Match match(walker,world,assets);
+    t7::Actors actors(world,catalog,assets);
+    Hud hud(assets,actors);
+    File bank((fs::exists(zone/"zm_common.all.sabl")?zone:zone/"snd/all")/"zm_common.all.sabl");
     if(soloTestMode) {
-        soloTest(display,scene,match,actors,hud);
+        soloTest(display,scene,match,actors,hud,bank.fd);
         match.game.reset();match.screen=Screen::ready;
     }
-    Sound sound(!soloTestMode);
+    Sound sound(!soloTestMode,bank.fd);
     bool textured=true,fly=false,jump=false;
     auto& game=match.game;
     auto mouse=[&] {

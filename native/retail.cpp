@@ -1,0 +1,303 @@
+#include "retail.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+#include <sys/stat.h>
+#include <unistd.h>
+namespace t7 {
+namespace {
+using namespace std;
+void check(bool ok,const char* text) {if(!ok)throw runtime_error(text);}
+template<typename T> T read(span<const uint8_t> bytes,size_t offset) {
+    check(offset<=bytes.size() && sizeof(T)<=bytes.size()-offset,"Truncated asset");
+    T x;
+    memcpy(&x,bytes.data()+offset,sizeof(x));
+    return x;
+}
+Bytes zone(int fd,size_t expected) {
+    Bytes data;data.reserve(expected);
+    streamPatch(fd,[&](span<const uint8_t> part){
+        check(data.size()+part.size()<=expected,"Unexpected zone revision");
+        data.insert(data.end(),part.begin(),part.end());
+    });
+    check(data.size()==expected,"Incomplete zone");
+    return data;
+}
+Quat unit(Quat q) {
+    float n=0;for(float f:q)n+=f*f;
+    check(n>.001f && n<4,"Invalid rotation");
+    for(float& f:q)f/=sqrt(n);
+    return q;
+}
+Quat conjugate(Quat q){return {-q[0],-q[1],-q[2],q[3]};}
+Quat mul(Quat p,Quat q) {
+    auto [x,y,z,w]=p;
+    auto [a,b,c,d]=q;
+    return {w*a+x*d+y*c-z*b,w*b+y*d+z*a-x*c,w*c+z*d+x*b-y*a,w*d-x*a-y*b-z*c};
+}
+Vec rotate(Quat q,Vec v) {
+    auto r=mul(mul(q,{v[0],v[1],v[2],0}),conjugate(q));
+    return {r[0],r[1],r[2]};
+}
+void global(Pose& p,const vector<Joint>& rig){
+    for(size_t i=0;i<rig.size();i++){
+        auto& j=p[i];
+        j.rotation=unit(j.rotation);
+        if(!i) continue;
+        auto& a=p[rig[i].parent];
+        j.rotation=unit(mul(a.rotation,j.rotation));
+        j.translation=rotate(a.rotation,j.translation);
+        for(int k=0;k<3;k++)j.translation[k]+=a.translation[k];
+    }
+}
+// Frame numbers, key values and per-track counts have independent cursors.
+// This build stores full quaternion keys as four binary16 components.
+Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& names,
+                string name,size_t start,size_t delta,const Pose* rest=nullptr) {
+    bool burst=rig.size()==125;
+    check(rig.size()==(rest?(burst?125:126):105) && start>=240 && start+name.size()<b.size() && string_view((char*)b.data()+start,name.size())==name,
+          "Unsupported animation revision");
+    auto u16=[&](size_t p){return read<uint16_t>(b,p);};
+    auto u32=[&](size_t p){return read<uint32_t>(b,p);};
+    auto n=read<array<uint16_t,10>>(b,start-200);
+    auto last=u16(start-216);
+    int channels=n[9];
+    check(n[1]==0 && n[3]==0 && channels==(rest?(burst?117:121):108) && n[0]+n[2]+n[4]==channels &&
+          n[5]+n[6]+n[7]+n[8]==channels && last && last<256,"Unsupported XAnim tracks");
+    size_t ids=start+name.size()+1;
+    vector<int> mapped(channels,-1);
+    array<bool,126> hasTrack{};
+    for(int i=0;i<channels;i++) {
+        auto& label=names.at(u32(ids+i*4));
+        for(size_t j=0;j<rig.size();++j) if(rig[j].name==label) {
+            mapped[i]=int(j);hasTrack[j]=true;
+        }
+    }
+    size_t keys=ids+4*channels+16*b.at(start-48)+delta;
+    size_t counts=keys+u32(start-228),floats=counts+2*u32(start-236);
+    size_t words=floats+4*u32(start-224),small=words+2*u32(start-176);
+    const auto endKeys=counts,endCounts=floats,endFloats=words,endWords=small,endSmall=small+u32(start-240);
+    check(endSmall<=b.size(),"Bad XAnim stream");
+    Pose bind{};
+    for(size_t i=0;i<rig.size();i++)bind[i]={rig[i].rotation,rig[i].offset};
+    Clip clip{read<float>(b,start-168),vector<Pose>(last+1,bind),{}};
+    if(rest) {
+        static const map<string,Cue> notify{
+            {"fly_38_open_cylinder",Cue::load},{"fly_38_latch",Cue::latch},
+            {"fly_38_shells_out",Cue::shellsOut},{"fly_38_shells_in",Cue::shellsIn},
+            {"fly_38_cyclinder_close",Cue::close},{"fly_triton_mag_out",Cue::magOut},
+            {"fly_triton_mag_in",Cue::burstLoad},{"fly_triton_slide_back",Cue::slideBack},
+            {"fly_triton_slide_forward",Cue::slideForward}
+        };
+        for(unsigned i=0;i<b.at(start-48);i++) {
+            size_t event=ids+4*channels+16*i;
+            if(names.at(u32(event))!="sound")continue;
+            auto it=notify.find(names.at(u32(event+8)));
+            if(it==notify.end())continue;
+            float t=read<float>(b,event+4);
+            check(t>0 && t<=1,"Invalid XAnim sound timing");
+            clip.events.emplace_back(t,it->second);
+        }
+    }
+    if(rest) {
+        bind=*rest;
+        for(size_t i=0;i<rig.size();++i)bind[i].rotation=unit(bind[i].rotation);
+    } else global(bind,rig);
+    auto quat=[&](size_t off){
+        Quat q;
+        for(int k=0;k<4;k++)q[k]=halfFloat(u16(off+k*2));
+        return unit(q);
+    };
+    auto interpolate=[&](auto evaluate) {
+        unsigned count=u16(counts)+1;counts+=2;
+        check(count>=2 && count<=last+1u && b.at(keys)==0 && b.at(keys+count-1)==last,
+              "Unsupported XAnim timeline");
+        unsigned k=0;
+        for(unsigned f=0;f<=last;f++){
+            while(k+2<count && b.at(keys+k+1)<f)++k;
+            float a=b.at(keys+k),z=b.at(keys+k+1);
+            check(z>a,"Invalid XAnim frame order");
+            evaluate(clip.frames[f],k,(f-a)/(z-a));
+        }
+        keys+=count;
+        return count;
+    };
+    for(int i=0;i<channels;++i) {
+        int j=mapped[i];
+        if(i<n[0]) continue;
+        if(i<n[0]+n[2]) {
+            unsigned count=interpolate([&](Pose& pose,unsigned k,float t){
+                if(j<0)return;
+                auto a=quat(words+k*8),z=quat(words+k*8+8);
+                float dot=0;
+                for(int c=0;c<4;c++)dot+=a[c]*z[c];
+                for(int c=0;c<4;c++)a[c]=a[c]*(1-t)+z[c]*(dot<0?-t:t);
+                pose[j].rotation=unit(a);
+            });
+            words+=count*8;
+        } else {
+            if(j>=0)for(auto& pose:clip.frames)pose[j].rotation=quat(counts);
+            counts+=8;
+        }
+    }
+    for(int i=0;i<channels;i++) {
+        int index=b.at(keys++);check(index<channels,"Invalid translation bone");
+        int j=mapped[index];
+        if(i<n[5]+n[6]) {
+            auto base=read<Vec>(b,floats),scale=read<Vec>(b,floats+12);floats+=24;
+            auto sample=[&](unsigned k){return i<n[5]?b.at(small+k):u16(words+k*2);};
+            unsigned count=interpolate([&](Pose& pose,unsigned k,float t){
+                if(j<0)return;
+                for(int c=0;c<3;c++)
+                    pose[j].translation[c]=rig[j].offset[c]+base[c]+scale[c]*((1-t)*sample(k*3+c)+t*sample(k*3+3+c));
+            });
+            if(i<n[5])small+=count*3;
+            else words+=count*6;
+        } else if(i<n[5]+n[6]+n[7]) {
+            auto offset=read<Vec>(b,floats);
+            if(j>=0)for(auto& pose:clip.frames)for(int k=0;k<3;k++)pose[j].translation[k]+=offset[k];
+            floats+=12;
+        }
+    }
+    check(keys==endKeys && counts==endCounts && floats==endFloats && words==endWords && small==endSmall,
+          "XAnim key stream size mismatch");
+    for(auto& pose:clip.frames) {
+        global(pose,rig);
+        for(size_t j=0;j<rig.size();j++) {
+            if(rest && !hasTrack[j] && j<110 && j>0) {
+                pose[j]=pose[rig[j].parent];
+                continue;
+            }
+            auto& t=pose[j];
+            t.rotation=mul(t.rotation,conjugate(bind[j].rotation));
+            auto offset=rotate(t.rotation,bind[j].translation);
+            // The reload clip moves spent cases and hidden bullets far outside the view.
+            float limit=rest && (rig[j].name.starts_with("tag_spent") ||
+                                 rig[j].name=="tag_bullets_animate")?10000.f:500.f;
+            for(int k=0;k<3;k++) {
+                t.translation[k]-=offset[k];
+                if(!isfinite(t.translation[k]) || abs(t.translation[k])>=limit)
+                    throw runtime_error("Invalid animated joint in "+name+" "+rig[j].name+" "+to_string(t.translation[k]));
+            }
+        }
+    }
+    return clip;
+}
+}
+const Pose& Clip::sample(float fraction) const {
+    return frames.at(size_t(clamp(fraction,0.f,1.f)*(frames.size()-1)+.5f));
+}
+const Pose& Retail::pose(int id,float stride,float windup,float fall) const {
+    if(fall>0)return death.sample(fall/2.26f);
+    if(windup>0)return attack.sample(1-windup/.39f);
+    auto& clip=(id&1)?alternate:walk;
+    return clip.sample(fmod(stride/(id&1?12.f:16.f),1.f));
+}
+Vec Retail::head(int id,float stride,float windup) const {
+    auto& joint=pose(id,stride,windup,0)[39];
+    auto pos=rotate(joint.rotation,{1,0,65});
+    for(int i=0;i<3;i++)pos[i]+=joint.translation[i];
+    return pos;
+}
+Retail::Retail(const World& world,int commonFd,int uiFd) {
+    auto b=zone(commonFd,80628036);
+    const auto names=scriptNames(b);
+    walk=decodeClip(world.rig,b,names,"ai_zombie_walk_v1",0x2b56d97,90);
+    alternate=decodeClip(world.rig,b,names,"ai_zombie_walk_v2",0x2b63674,111);
+    attack=decodeClip(world.rig,b,names,"ai_zombie_walk_attack_v1",0x2bbf641,209);
+    death=decodeClip(world.rig,b,names,"ai_zombie_death_v2",0x2bcf6e2,279);
+    auto view=[&](string name,size_t start) {
+        auto& m=world.bloodhound;
+        return decodeClip(m.rig,m.tracks,m.names,
+                          "vm_38_special_"+name,start-0x7cb8400,0,&m.bind);
+    };
+    idle=view("idle",0x7cb8583);
+    fire=view("fire",0x7cb90d7);
+    reload=view("reload_empty",0x7cba6d0);
+    auto triton=[&](string name,size_t start) {
+        auto& m=world.rk5;
+        return decodeClip(m.rig,m.tracks,m.names,"vm_triton_"+name,start-0x19b02500,0,&m.bind);
+    };
+    burstIdle=triton("idle",0x19b0260f);
+    burstFire=triton("fire",0x19b030f7);
+    burstReload=triton("reload",0x19b06fcc);
+    burstEmpty=triton("reload_empty",0x19b0bb0d);
+    melee=triton("gunbutt_swipe",0x19b0426b);
+    auto take=[&](string suffix){hud[suffix]=inlineImage("uie_t7_zm_hud_"+suffix,b);};
+    for(int i=1;i<=5;i++)take("rnd_mrk"+to_string(i)+"def");
+    for(int i=0;i<=9;i++)take("rnd_nmbr"+to_string(i));
+    for(auto key:{"panel_ammo","panel_rnd","ammo_elmclipamo","ammo_elmttlamo"})take(key);
+    auto ui=zone(uiFd,1415932);
+    string_view data((char*)ui.data(),ui.size());
+    string name="fonts/refrigeratordeluxe-regular.ttf";
+    size_t p=data.find(name+'\0');
+    check(p!=data.npos,"Missing display typeface");
+    p+=name.size()+1;
+    auto be=[&](size_t at,int count) {
+        size_t n=0;
+        for(int i=0;i<count;i++)n=n*256+ui.at(p+at+i);
+        return n;
+    };
+    auto tables=be(4,2);
+    check(be(0,4)==65536 && tables>0 && tables<=128,"Invalid display typeface");
+    size_t size=12+tables*16;
+    for(size_t i=0;i<tables;i++)size=max(size,be(20+16*i,4)+be(24+16*i,4));
+    size=(size+3)&~size_t(3);
+    check(size<=ui.size()-p,"Truncated display typeface");
+    font.assign(ui.begin()+p,ui.begin()+p+size);
+}
+
+// SoundPool and SDL_mixer both accept a bounded FLAC slice. Reject other
+// bank layouts and leave unmapped events silent.
+vector<Sample> samples(int fd) {
+    struct stat s{};
+    check(fstat(fd,&s)==0 && s.st_size>2048,"Invalid Zombies sound bank");
+    auto block=[&](uint64_t offset,size_t n) {
+        Bytes b(n);
+        check(offset<=uint64_t(s.st_size) && n<=s.st_size-offset &&
+              pread(fd,b.data(),n,offset)==ssize_t(n),"Short sound bank read");
+        return b;
+    };
+    auto header=block(0,64);
+    unsigned count=read<unsigned>(header,20);
+    auto table=read<uint64_t>(header,40);
+    check(read<unsigned>(header,0)==0x23585532 && read<unsigned>(header,4)==15 &&
+          read<unsigned>(header,8)==36 && count==3271,"Unsupported zm_common sound bank");
+    vector<Sample> result;
+    auto add=[&](unsigned row,string label) {
+        auto name=block(s.st_size-(count-row)*128ull,128);
+        auto data=block(table+row*36ull,36);
+        string actual(name.begin(),find(name.begin(),name.end(),0));
+        auto offset=read<uint64_t>(data,16);
+        auto length=read<unsigned>(data,4);
+        check(actual.find(label)!=string::npos && offset<table && length<=table-offset &&
+              length>42 && length<8*1024*1024 && block(offset,4)==Bytes{'f','L','a','C'},
+              "Unexpected Zombies sound entry");
+        result.push_back({actual,offset,length});
+    };
+    // Indices match Cue. The revolver uses the shared pistol report tail.
+    add(2551,"wpn_pistol_decay_ext");
+    add(911,"fly_38_hammer_back");
+    add(910,"fly_38_cylinder_open");
+    add(1361,"flesh_00");
+    add(2972,"zombie_head_00");
+    add(3222,"swipe_00");
+    add(2469,"swing_00");
+    result.push_back({});
+    add(164,"chr_death_impact");
+    add(3069,"amb_00");
+    add(3261,"common\\accept");
+    add(2574,"wpn_pistol_burst.");
+    add(921,"fly_triton_mag_in_01");
+    add(909,"fly_38_cylinder_latch");
+    add(913,"fly_38_shells_out");
+    add(912,"fly_38_shells_in");
+    add(908,"fly_38_cylinder_close");
+    add(922,"fly_triton_mag_out_02");
+    add(923,"fly_triton_slide_back_01");
+    add(924,"fly_triton_slide_forward_01");
+    check(result.size()==size_t(Cue::count),"Incomplete cue table");
+    return result;
+}
+}

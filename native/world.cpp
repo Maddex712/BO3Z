@@ -285,10 +285,69 @@ struct Prop {
     Vec lo,hi;
     vector<unsigned> counts;
 };
+}
 float halfFloat(uint16_t bits) {
     int e=(bits>>10)&31;
     if(e==31) return 0;
     return ldexp(float((bits&1023)+(e?1024:0)),(e?e:1)-25)*(bits&32768?-1:1);
+}
+
+vector<string> scriptNames(span<const uint8_t> bytes) {
+    check(bytes.size()>=48,"Short script dictionary");
+    uint32_t count;
+    memcpy(&count,bytes.data(),4);
+    size_t pos=48+8ull*count;
+    check(pos<=bytes.size() && count<65536,"Bad script dictionary");
+    vector<string> result(count);
+    for(unsigned i=0;i<count;i++) if(bytes[48+8*i]) {
+        auto end=find(bytes.begin()+pos,bytes.end(),0);
+        check(end!=bytes.end(),"Bad script name");
+        result[i].assign(reinterpret_cast<const char*>(bytes.data()+pos),end-bytes.begin()-pos);
+        pos=end-bytes.begin()+1;
+    }
+    return result;
+}
+namespace {
+void readRig(World& w,const Region& body,const Region& strings) {
+    w.bloodhound.names=scriptNames(strings.data);
+    auto& names=w.bloodhound.names;
+    constexpr size_t name=0xecd97c0,n=105,base=name+23,parent=base+n*4,
+                     rot=parent+n-1,offset=rot+(n-1)*8;
+    check(body.view().substr(name-body.base).starts_with("c_zom_zod_zombie_body1") &&
+          body.get<uint8_t>(name-384)==n,"Unrecognized zombie rig");
+    for(unsigned i=0;i<n;i++) {
+        Joint j{names.at(body.get<uint32_t>(base+i*4)),0,{0,0,0,1},{}};
+        if(i) {
+            j.parent=i-body.get<uint8_t>(parent+i-1);
+            check(j.parent<i,"Invalid bone parent");
+            for(unsigned k=0;k<4;k++)j.rotation[k]=halfFloat(body.get<uint16_t>(rot+(i-1)*8+k*2));
+            j.offset=body.get<Vec>(offset+(i-1)*12);
+            for(auto f:j.offset)check(isfinite(f) && abs(f)<1000,"Bad joint translation");
+        }
+        w.rig.push_back(j);
+    }
+}
+
+// The first-person hand skeleton has zero local translations. Its XModel
+// carries the actual rest positions separately in the absolute bind table.
+void appendRig(ViewModel& model,const Region& r,size_t name,string_view label,unsigned n) {
+    unsigned first=model.rig.size();
+    check(r.view().substr(name-r.base).starts_with(label) && r.get<uint8_t>(name-384)==n &&
+          first+n<=model.bind.size(),"Unexpected first-person skeleton");
+    size_t ids=name+label.size()+1,parents=ids+n*4,rot=parents+n-1;
+    size_t offset=rot+8*(n-1),bind=offset+12*(n-1)+5*n-4;
+    for(unsigned i=0;i<n;i++) {
+        Joint j{model.names.at(r.get<uint32_t>(ids+i*4)),0,{0,0,0,1},{}};
+        if(i) {
+            unsigned distance=r.get<uint8_t>(parents+i-1);
+            check(distance && distance<=i,"Invalid first-person joint parent");
+            j.parent=first+i-distance;
+            for(unsigned k=0;k<4;k++)j.rotation[k]=halfFloat(r.get<uint16_t>(rot+(i-1)*8+k*2));
+            j.offset=r.get<Vec>(offset+(i-1)*12);
+        } else if(first) j.name="tag_weapon_right";
+        model.bind[first+i]=r.get<PoseJoint>(bind+32*i);
+        model.rig.push_back(j);
+    }
 }
 
 Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const Images& images,
@@ -359,7 +418,7 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
             prop.lo[axis]=min(prop.lo[axis],x);
             prop.hi[axis]=max(prop.hi[axis],x);
         }
-        v.color=payload.get<uint32_t>(attrs+i*16);
+        v.normal=payload.get<uint32_t>(attrs+i*16+8);
         v.u=halfFloat(payload.get<uint16_t>(attrs+i*16+4));
         v.v=halfFloat(payload.get<uint16_t>(attrs+i*16+6));
     }
@@ -377,7 +436,7 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
 
 // High detail actor LODs in the supported zm_zod revision. Image order is
 // inferred from the material names and the body parts covered by each draw.
-void actors(World& w,const Region& r,const Region& body,const Region& pistol,const Region& hands,
+void actors(World& w,const Region& r,const Region& body,const Region& pistol,
             const Catalog& packages,unsigned count) {
     Images images;
     for(unsigned i=0;i<count;i++) {
@@ -413,8 +472,6 @@ void actors(World& w,const Region& r,const Region& body,const Region& pistol,con
     read(w.revolver,pistol,0x7cab4cd,"wpn_t7_zmb_zod_revolver38_view",
          {"i_wpn_t7_zmb_zod_revolver38","i_wpn_t7_zmb_zod_revolver38_loader"});
     w.metal=images.at("i_wpn_t7_zmb_zod_revolver38_s");
-    read(w.hands,hands,0x5cf9440,"c_zom_reporter_viewhands",
-         {"viewarm_zom_reporter","viewarm_zom_reporter"});
 }
 
 void placeProps(World& w,const Region& dir,const Region& models,const Region& placements,
@@ -582,8 +639,20 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
 }
 
 void loadWallBuy(World& w,int fd,Catalog& packages,unsigned imageCount) {
-    Region core(0x19a45000,0x19a46000);
-    readCore(fd,core.base,core.data);
+    Region core(0x19a44000,0x19a46000),hands(0x209e3000,0x209e6000);
+    Region strings(0,0x23c7d),tracks(0x19b02500,0x19b1192a);
+    size_t pos=0;
+    streamCore(fd,[&](span<const uint8_t> part){
+        for(auto r:{&core,&hands,&strings,&tracks})r->read(pos,part);
+        pos+=part.size();
+    });
+    w.rk5.names=scriptNames(strings.data);
+    w.rk5.tracks=std::move(tracks.data);
+    appendRig(w.rk5,hands,0x209e39d9,"c_zom_zod_detective_viewhands",110);
+    check(w.bloodhound.rig.size()==126,"Missing Bloodhound rig");
+    copy_n(w.rk5.rig.begin(),110,w.bloodhound.rig.begin());
+    copy_n(w.rk5.bind.begin(),110,w.bloodhound.bind.begin());
+    appendRig(w.rk5,core,0x19a44d6a,"wpn_t7_pistol_triton_view",15);
     constexpr size_t at=0x19a45185;
     check(core.view().substr(at-core.base).starts_with("wpn_t7_pistol_triton_view"),"Missing burst pistol");
     World tmp;
@@ -593,6 +662,8 @@ void loadWallBuy(World& w,int fd,Catalog& packages,unsigned imageCount) {
     m.vertices=std::move(tmp.vertices);
     m.indices=std::move(tmp.indices);
     m.counts=std::move(prop.counts);
+    packages.addImages("core_common","i_viewarm_zom_zod_detective_");
+    packages.addImages("core_common","i_c_zom_zod_detective_jacket");
     unsigned end=packages.addImages("core_common","i_wpn_t7_pistol_triton_base_");
     Images images;
     for(unsigned i=0;i<end;i++) {
@@ -601,6 +672,16 @@ void loadWallBuy(World& w,int fd,Catalog& packages,unsigned imageCount) {
         auto [it,added]=images.emplace(name,i);
         if(!added && packages.imagePixels(i)>packages.imagePixels(it->second)) it->second=i;
     }
+    World arms;
+    auto handsLod=decodeProp(arms,hands,0x209e54fa,packages,{},&w.hands.skin);
+    check(handsLod.counts.size()==5,"Missing Detective viewhands");
+    w.hands.vertices=std::move(arms.vertices);
+    w.hands.indices=std::move(arms.indices);
+    w.hands.counts=std::move(handsLod.counts);
+    for(auto name:{"i_viewarm_zom_zod_detective_watch_c","i_viewarm_zom_zod_detective_watch_c",
+                   "i_viewarm_zom_zod_detective_main_c","i_c_zom_zod_detective_jacket2_dry_c",
+                   "i_c_zom_zod_detective_jacket1_dry_c"})
+        w.hands.images.push_back(images.at(name));
     w.chalk=images.at("i_t7_zm_chalk_buy_triton_c");
     for(auto part:{"body_c","hammer_s","trigger_c","mount_c","body_c","sights_c","slide_c",
                    "body_c","decals_c","slide_c","slide_c","slide_c","sights_c"})
@@ -611,11 +692,12 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region entities(entity,entity+1300000),metadata(mats,header+1024),mesh(xyz,finish);
     Region dir(directoryStart,directoryStart+44967*16),models(modelStart,lastModel+392),
            placements(finish,finish+placementCount*152);
-    Region clip(brushVerts,brushEnd),characters(0xc86e000,0xc886000),pistol(0x7cab000,0x7cac000);
-    Region body(0xecdb000,0xecdc000),hands(0x5cf9000,0x5cfa000);
+    Region clip(brushVerts,brushEnd),characters(0xc86e000,0xc886000),pistol(0x7caa000,0x7cac000);
+    Region body(0xecd9000,0xecdc000),strings(0,directoryStart);
+    Region viewTracks(0x7cb8400,0x7cc3b6f);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&hands}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -626,7 +708,12 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
           mesh.get<uint32_t>(elements+indices*2+56)==fixed,"Unsupported zm_zod geometry layout");
     World world;
     world.spawns=starts(entities.view(),world.entrances,world.wallBuy);
-    actors(world,characters,body,pistol,hands,packages,imageCount);
+    actors(world,characters,body,pistol,packages,imageCount);
+    readRig(world,body,strings);
+    // Preserve the map weapon rig until the shared hand skeleton is available.
+    world.bloodhound.rig.resize(110);
+    appendRig(world.bloodhound,pistol,0x7cab06f,"wpn_t7_zmb_zod_revolver38_view",16);
+    world.bloodhound.tracks=std::move(viewTracks.data);
     vector<uint64_t> aliases;
     world.materials=materials(metadata,packages,imageCount,aliases);
     world.vertices.resize(vertices);
@@ -634,7 +721,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
         auto& v=world.vertices[i];
         v.position=mesh.get<Vec>(xyz+12*i);
         for(float f:v.position) check(isfinite(f) && abs(f)<100000,"Invalid world vertex");
-        v.color=mesh.get<uint32_t>(uv+20*i);
+        v.normal=mesh.get<uint32_t>(uv+20*i+12);
         v.u=mesh.get<float>(uv+20*i+4);
         v.v=mesh.get<float>(uv+20*i+8);
         check(isfinite(v.u) && isfinite(v.v) && abs(v.u)<65536 && abs(v.v)<65536,"Invalid world UV");

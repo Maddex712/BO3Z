@@ -6,10 +6,10 @@ mkdir -p "$out"
 export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
 gcc -O2 -c third_party/lz4/lz4.c -o "$out/lz4.o"
 flags=(-std=c++20 -O2 -Wall -Wextra -Werror -isystem third_party -I native)
-for src in zone draw scripts world; do
+for src in zone draw scripts world walk solo retail; do
     g++ "${flags[@]}" -c native/"$src".cpp -o "$out/$src.o"
 done
-link=("$out"/{zone,draw,scripts,world,lz4}.o -lz -lEGL -lGLESv2)
+link=("$out"/{zone,draw,scripts,world,walk,solo,retail,lz4}.o -lz -lEGL -lGLESv2)
 g++ "${flags[@]}" native/probe.cpp "${link[@]}" -o "$out/t7probe"
 g++ "${flags[@]}" tests/steam.cpp "${link[@]}" -o "$out/steam-test"
 python3 -B tests/device.py --host "$out/t7probe"

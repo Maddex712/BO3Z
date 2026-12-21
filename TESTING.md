@@ -24,7 +24,7 @@ The test scans the top level of the supplied folder. Keep the shared XPAKs and t
 
 The world loader currently supports the observed Steam build 24784313 version of `zm_zod.ff`. It checks the header, array sizes and bounds before drawing. Other revisions may fail these checks. Keep the complete local Zombies zone folder available, including shared packages.
 
-On Linux or WSLg, add SDL2, FreeType and libpng development headers, pkg-config, and either fonts-urw-base35 or fonts-dejavu-core. The first run compiles the viewer. Subsequent runs reuse it when its source has not changed. Solo also reads `core_common.ff` and `core_common.xpak` for the burst pistol.
+On Linux or WSLg, install the SDL2, SDL2_mixer, FreeType and libpng development packages and pkg-config. The first run compiles the viewer. The source folder must include `zm_zod.ff`, `core_common.ff`, `zm_common.ff`, `en_core_ui.ff`, the corresponding map and core packages, shared streams and `snd/all/zm_common.all.sabl`. The staged Android folder also works for the viewer. Use the complete installation for `tests/pc.sh`.
 
 ```bash
 zone="/path/to/Call of Duty Black Ops III/zone"
@@ -80,7 +80,33 @@ python -B build.py --arm-test
 python -B build.py --pc-emulator
 ```
 
-The first command builds the ARM64 Asset Lab APK, standalone probe and a static CPU test. The CPU test loads the map and actors. The NDK also compiles the solo simulation and renderer. The interactive match currently runs only on PC. The second command puts the x86_64 APK and probe in a separate subdirectory. Neither command installs anything.
+The first command produces `../build/bo3z/BO3Z-Solo-arm64.apk`, a standalone probe and a static CPU test. The second command produces a separate x86_64 APK for a PC emulator. Both APKs include the C++ solo simulation and GLES renderer. Neither command installs anything.
+
+### Prepare the local game directory
+
+Use Python 3.9 or later with an English Steam installation of the supported build. Choose a fresh output directory outside Steam and outside the repository. Allow about 4 GB for the prepared files.
+
+```powershell
+python -B prepare.py "D:\SteamLibrary\steamapps\common\Call of Duty Black Ops III\zone" "..\build\bo3z\BO3Z-Zone"
+```
+
+The script reads the map and shared XPAK indices, copies the required compressed streams into smaller archives and copies four fastfiles, two index packages and the Zombies sound bank. Textures, meshes and audio retain their original encoding. Keep the entire folder private.
+
+On first launch, select the prepared directory in Android's folder picker. The app remembers the read permission. A complete local Steam `zone` directory with seekable files also works as input. Loading and menu text use the Android UI while the scene opens. The match renders at 1280 × 720. The single-screen layout targets the upper display.
+
+| Gamepad | Action |
+| --- | --- |
+| Start | Start solo, pause, resume or restart after death |
+| Left and right sticks | Move and look |
+| Left stick click, A | Sprint, jump |
+| LT, RT | Aim, fire |
+| X | Reload or purchase at the RK5 wall |
+| RB, Y | Interact, switch owned weapons |
+| B or right stick click | Melee |
+| LB or D-pad up | Refill reserve ammo for 500 points |
+| Select | Reopen the folder picker |
+
+The physical controller layout and analog ranges have not been verified on a Thor.
 
 ## Compare CPUs on the PC
 
@@ -90,10 +116,10 @@ After building with `--arm-test`, use Linux or WSL with `qemu-aarch64` available
 BO3Z_QEMU=qemu-aarch64 bash tests/pc.sh "$zone"
 ```
 
-The desktop test uses a surfaceless GLES context and reads pixels back from Mesa. The ARM64 test uses the same C++ archive and script readers under QEMU without a graphics driver. The script compares each map's counts and a fingerprint of sampled RGBA bytes, vertex positions and triangle indices. Desktop and ARM64 summaries go to `../build/bo3z/linux/`.
+The desktop test uses a surfaceless GLES context and reads pixels back from Mesa. The ARM64 CPU test runs under QEMU without a graphics driver. It checks the local model and animation data, spawns enemies, fires and reloads the Bloodhound, checks the ordered reload sound events, waits for a lethal attack and restarts. The script compares counts and fingerprints of the sampled textures, world and actor geometry, HUD images and typeface. Desktop and ARM64 summaries go to `../build/bo3z/linux/`.
 
 ## Android emulator smoke test
 
-Use a disposable x86_64 Android emulator on the PC. The last check used API 33 with a limited local fixture under Documents. Open **Choose zone folder**, select that directory, load a map, rotate a model, browse in both directions and toggle textures. Switch to a second map and check the displayed counts. A reduced fixture will show missing shared references. Remove the fixture after the test.
+Use a disposable x86_64 Android emulator on the PC. The latest test used API 33, host graphics and a prepared folder in Documents. Confirm that the folder choice persists on relaunch. Start solo, fire once, reload and verify 8 rounds loaded and 31 in reserve. Pause, resume, move, wait for game over and restart. Verify that health returns to 100 and ammo to 8/32. Check the BO3Z log for 19 successful SoundPool loads. A silent emulator can verify loading only.
 
 `probe.py` is a separate device utility. Leave it out of PC-only sessions. The automated PC tests always supply a host probe.

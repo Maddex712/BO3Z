@@ -14,7 +14,7 @@ float dot(Vec a,Vec b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
 void decay(float& v){v=max(0.f,v-dt);}
 }
 
-Solo::Solo(Walker& w,const World& world):player(w),spawn(world.spawns.at(0)) {
+Solo::Solo(Walker& w,const World& world,const Retail& source):player(w),assets(source),spawn(world.spawns.at(0)) {
     player.reset(spawn);
     wall=world.wallBuy;
     auto origin=player.feet();
@@ -107,6 +107,10 @@ void Solo::swapGun() {
 int Solo::alive() const {
     return count_if(enemies.begin(),enemies.end(),[](auto& e){return e.health>0;});
 }
+Vec Solo::head(const Enemy& e) const {
+    auto [x,y,z]=assets.head(e.id,e.stride,e.windup);
+    return {e.feet[0]+x*cos(e.yaw)-y*sin(e.yaw),e.feet[1]+x*sin(e.yaw)+y*cos(e.yaw),e.feet[2]+z};
+}
 void Solo::fight(bool slash) {
     float y=camera.yaw,p=camera.pitch;
     Vec d{cos(y)*cos(p),sin(y)*cos(p),sin(p)};
@@ -117,7 +121,7 @@ void Solo::fight(bool slash) {
         for(auto [z,r]:{pair{65.f,6.f},pair{52.f,11.f},pair{38.f,10.f},pair{23.f,9.f},pair{9.f,8.f}}) {
             Vec v=delta(e.feet,camera.eye);
             v[2]+=z;
-            if(z==65){v[0]+=4*cos(e.yaw);v[1]+=4*sin(e.yaw);}
+            if(z==65)v=delta(this->head(e),camera.eye);
             float a=dot(v,d);
             float disc=r*r-dot(v,v)+a*a;
             if(slash) disc+=16*16;
@@ -205,7 +209,11 @@ void Solo::tick(Input input) {
     decay(cooldown);decay(kick);decay(knife);
     if(!healDelay) health=min(100,health+1);
     if(reload>0) {
+        const auto& clip=burst?(mag?assets.burstReload:assets.burstEmpty):assets.reload;
+        float before=1-reload/1.65f;
         decay(reload);
+        for(auto [time,event]:clip.events)
+            if(before<time && time<=1-reload/1.65f)sounds.push_back(event);
         if(!reload) {int n=min(capacity()-mag,reserve);mag+=n;reserve-=n;}
     }
     if(input.interact && atWall()) {
@@ -226,11 +234,11 @@ void Solo::tick(Input input) {
         if(mag) {
             if(!queued)queued=burst?min(mag,3):1;
             --queued;mag--;cooldown=queued?.06f:burst?.24f:.16f;
-            kick=.135f;sounds.push_back(Cue::shot);fight(false);
+            kick=.135f;sounds.push_back(burst?Cue::burstShot:Cue::shot);fight(false);
         } else {cooldown=.25f;sounds.push_back(Cue::empty);}
     }
     if((input.reload || (!mag && !cooldown)) && reserve && mag<capacity() && !reload && !knife && !queued) {
-        reload=1.65f;sounds.push_back(Cue::load);
+        reload=1.65f;
     }
     aim+=clamp(float(input.aim && !reload && !knife)-aim,-.12f,.12f);
     camera.zoom=1+.32f*aim;
@@ -253,7 +261,7 @@ void Solo::tick(Input input) {
     outside=distance(player.feet(),cells[goal].p)>48?outside+dt:0;
     if(outside>4){player.reset(spawn);camera.eye=player.eye();outside=0;navigate();}
     for(auto& e:enemies) {pursue(e);if(!health)return;}
-    erase_if(enemies,[](auto& e){return e.fall>1.1f;});
+    erase_if(enemies,[](auto& e){return e.fall>2.35f;});
     if(!remaining && !alive()) {
         if(!nextRound) nextRound=5;
         decay(nextRound);

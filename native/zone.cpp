@@ -392,6 +392,18 @@ struct Location { const Archive* archive; Object object; };
 struct Entry { Location loc; ImageInfo info; };
 } // namespace
 
+Texture inlineImage(const string& name,span<const uint8_t> bytes) {
+    string_view view(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+    auto p=view.find(name+'\0');
+    require(p!=view.npos && p>=112,"Missing HUD image");
+    auto h=bytes.data()+p;
+    unsigned width=le<uint16_t>(h-72),height=le<uint16_t>(h-70),size=le<uint32_t>(h-32);
+    size_t data=p+name.size()+1;
+    require(width>0 && height>0 && width<=2048 && height<=2048 &&
+            le<uint32_t>(h-24)==98 && size==((width+3)/4)*((height+3)/4)*16 &&
+            data+size<=bytes.size(),"Unsupported inline HUD layout");
+    return decode({name,"BC7","image",width,height,size},Bytes(bytes.begin()+data,bytes.begin()+data+size));
+}
 void streamPatch(int fd,const function<void(span<const uint8_t>)>& consume) {
     Local source(fd);
     File file(source);
@@ -403,21 +415,15 @@ void streamPatch(int fd,const function<void(span<const uint8_t>)>& consume) {
     ZoneStream(file,0x248).stream(length,consume);
 }
 
-void readCore(int fd,size_t offset,span<uint8_t> dest) {
+void streamCore(int fd,const function<void(span<const uint8_t>)>& consume) {
     Local source(fd);
     File file(source);
     auto header=file.at<0x98>(0);
     constexpr size_t length=0x219fbfed;
     require(!memcmp(header.data(),"TAff0000",8) && le<uint32_t>(&header[8])==0x251 &&
-            header[13]==1 && !header[14] && !header[15] && le<uint64_t>(&header[0x90])==length &&
-            offset<=length && dest.size()<=length-offset,"Unsupported core_common revision.");
-    ZoneStream stream(file,0x248);
-    Bytes scratch(1024*1024);
-    while(offset) {
-        size_t n=min(offset,scratch.size());
-        stream.pull(scratch.data(),n);offset-=n;
-    }
-    stream.pull(dest.data(),dest.size());
+            header[13]==1 && !header[14] && !header[15] && le<uint64_t>(&header[0x90])==length,
+            "Unsupported core_common revision.");
+    ZoneStream(file,0x248).stream(length,consume);
 }
 
 struct Catalog::Impl {

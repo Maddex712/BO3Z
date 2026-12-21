@@ -13,93 +13,57 @@ layout(location=0) in vec3 position;
 layout(location=1) in vec2 tex;
 layout(location=2) in vec4 weights;
 layout(location=3) in uvec4 bones;
+layout(location=4) in vec4 meshNormal;
+out highp vec3 surfaceNormal;
 uniform vec3 eye,origin;
 uniform mat3 axes;
 uniform vec2 zoom;
 uniform int kind;
-uniform float yaw,stride,reach,fall,flinch,clockTime,aim,kick,load,knife,sway;
+uniform vec4 jRot[110];
+uniform vec3 jPos[110];
+uniform float yaw,clockTime,aim,sway;
+uniform vec3 alignView;
 out vec2 uv;
 out vec3 pos;
 mat2 rot(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
-vec3 pose(vec3 v,int j){
-    // Map the bind-pose influences to the principal limb chains. Other joints
-    // follow the torso. These cycles are procedural, independent of XAnim.
-    bool leg=(j==4||j==5||j==7||(j>=13&&j<=16)||j==18||j==19||j==23||j==24);
-    if(leg) {
-        float s=(j==4||j==13||j==15||j==18||j==23)?1.:-1.;
-        float swing=s*sin(stride);
-        float bend=max(0.,s*cos(stride));
-        if(j==15||j==16||j==18||j==19||j==23||j==24)
-            v.xz=rot(-.43*bend)*(v.xz-vec2(.5,20.))+vec2(.5,20.);
-        v.xz=rot(.28*swing+.21*bend)*(v.xz-vec2(0.,38.))+vec2(0.,38.);
-        v.z-=1.25*swing*swing;
-        return v;
+vec3 spin(vec3 v,int j){
+    vec4 q=jRot[j];
+    return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);
+}
+vec3 pose(vec3 v,int j){return spin(v,j)+jPos[j];}
+void skin(out vec3 v){
+    v=vec3(0.);
+    surfaceNormal=vec3(0.);
+    for(int k=0;k<4;k++) if(weights[k]>0.) {
+        int j=int(bones[k]);
+        v+=weights[k]*pose(position,j);
+        surfaceNormal+=weights[k]*spin(meshNormal.xyz*2.-1.,j);
     }
-    if(j>=35){
-        float side=sign(v.y);
-        float wave=side*sin(stride+.5);
-        float lift=.58+.19*side+.27*wave+reach*.72;
-        v.xz=rot(lift)*(v.xz-vec2(0,55))+vec2(0,55);
-        vec2 shoulder=vec2(0.,side*7.);
-        v.xy=rot(-side*(.23+.16*reach))*(v.xy-shoulder)+shoulder;
-    }
-    float torso=smoothstep(37.,52.,v.z);
-    v.xz=rot(-torso*(.24+.043*sin(stride*2.)+.23*reach-.31*flinch))*
-          (v.xz-vec2(0,39))+vec2(0,39);
-    v.y+=torso*1.8*cos(stride);
-    v.z+=torso*(.5*sin(clockTime*3.)-.75*cos(stride*2.));
-    return v;
 }
 void main(){
     uv=tex;
     vec3 v=position;
-    if(kind==5 || kind==6 || kind==7) {
+    if(kind==6 || kind==7) {
         const vec2 corners[4]=vec2[4](vec2(-1,-1),vec2(1,-1),vec2(-1,1),vec2(1,1));
         uv=corners[gl_VertexID];
-        if(kind==6 || kind==7) {
-            pos=origin+(kind==6?vec3(uv*vec2(19.,15.),1.2):vec3(-uv.x*30.,.5,uv.y*30.));
-            vec3 q=axes*(pos-eye);
-            gl_Position=vec4(q.xy*zoom,q.z*1.00024417-8.00097668,q.z);
-            return;
-        }
-        v=vec3(9.5,0.,3.16);
+        pos=origin+(kind==6?vec3(uv*vec2(19.,15.),1.2):vec3(-uv.x*30.,.5,uv.y*30.));
+        vec3 q=axes*(pos-eye);
+        gl_Position=vec4(q.xy*zoom,q.z*1.00024417-8.00097668,q.z);
+        return;
     }
     if(kind>=2){
         // First-person view uses its own depth range and field of view.
-        float lift=sin(load*3.14159);
-        if(kind==4) {
-            bool left=v.y>0.;
-            v.x-=16.12;
-            v.y+=left?-6.92:6.91;
-            v.z=(v.z+14.)*.87-1.55;
-            float arm=clamp((-v.x-1.)/7.,0.,1.);
-            v.z-=arm*4.;
-            v.y+=(left?1.:-1.)*arm*3.;
-            if(left) {
-                v+=vec3(2.2,1.,3.1);
-                v.y+=smoothstep(.04,.24,abs(load-.54))*32.;
-            } else {
-                float bend=smoothstep(.5,2.,v.y)*smoothstep(.25,1.8,v.x);
-                v.x-=bend*1.65;
-                v.y-=bend*.81;
-            }
-        }
-        v.xz=rot(kick*.20+.55*lift-knife*.8)*v.xz;
-        v.yz=rot(-.8*lift-.14*(1.-aim)-knife*1.3)*v.yz;
-        v.xy=rot(.205*(1.-aim)+lift*.4+knife*.62)*v.xy;
-        v+=vec3(11.7-kick*1.25+knife*3.,-4.9*(1.-aim)+sway+.9*lift+knife*3.,
-                -6.55+aim*2.43+kick*.42-lift*.65-knife*5.+.06*sin(clockTime*2.7));
-        if(kind==5)v.yz+=uv*2.6;
+        skin(v);
+        v+=vec3(-3.,-.8+sway,-2.2+.06*sin(clockTime*2.7))+aim*alignView;
         pos=v;
         gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,v.x*1.005-.501,v.x);
     } else {
-        if(kind==0) {
-            v=vec3(0.);
-            for(int k=0;k<4;++k) if(weights[k]>0.)
-                v+=weights[k]*pose(position,int(bones[k]));
-        } else v=pose(position,22);
-        v.xz=rot(fall*1.53)*v.xz;
-        v.z+=6.*fall-24.*smoothstep(.72,1.,fall);
+        if(kind==0)skin(v);
+        else {
+            v=pose(position,39);
+            surfaceNormal=spin(meshNormal.xyz*2.-1.,39);
+        }
+        surfaceNormal.xy=rot(yaw)*surfaceNormal.xy;
         v.xy=rot(yaw)*v.xy;
         pos=v+origin;
         vec3 q=axes*(pos-eye);
@@ -117,6 +81,7 @@ uniform float flinch,kick;
 uniform vec3 eye;
 in vec2 uv;
 in vec3 pos;
+in vec3 surfaceNormal;
 out vec4 color;
 void main(){
     if(kind==7) {
@@ -124,18 +89,13 @@ void main(){
         color=vec4(ink.rgb*1.35,ink.a);
         return;
     }
-    if(kind==5) {
-        float a=atan(uv.y,uv.x);
-        float r=length(uv)*(.9+.2*cos(7.*a)+.18*sin(11.*a));
-        color=vec4(1.,.88-.67*r,.52-.5*r,(1.-smoothstep(.03,.76,r))*smoothstep(.59,.98,kick));
-        return;
-    }
+
     if(kind==6) {
         color=vec4(.012,.008,.018,.62*(1.-smoothstep(.2,1.,length(uv))));
         return;
     }
     vec4 albedo=texture(colorMap,uv);
-    vec3 n=normalize(cross(dFdx(pos),dFdy(pos)));
+    vec3 n=normalize(surfaceNormal);
     vec3 view=normalize(kind>=2?-pos:eye-pos);
     if(dot(n,view)<0.) n=-n;
     if(eyes){color=vec4(1.,.52,.045,1.);return;}
@@ -173,6 +133,8 @@ struct Buffer {
         glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(WorldVertex),nullptr);
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,sizeof(WorldVertex),(void*)offsetof(WorldVertex,u));
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(4,4,GL_UNSIGNED_INT_2_10_10_10_REV,GL_TRUE,sizeof(WorldVertex),(void*)offsetof(WorldVertex,normal));
         glBindBuffer(GL_ARRAY_BUFFER,buffers[1]);
         glBufferData(GL_ARRAY_BUFFER,m->skin.size()*sizeof(Skin),m->skin.data(),GL_STATIC_DRAW);
         glEnableVertexAttribArray(2);
@@ -190,10 +152,23 @@ struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
     Buffer bodies[2],heads[2],gun,hands,burst;
     int metal=-1,chalk=-1;
+    map<string,GLuint> ui;
+    GLuint panel=0;
+    void palette(const Pose& pose,int count=105,int first=0) {
+        array<Quat,110> q;
+        array<Vec,110> p;
+        for(int i=0;i<count;i++){q[i]=pose[first+i].rotation;p[i]=pose[first+i].translation;}
+        glUniform4fv(loc("jRot[0]"),count,q[0].data());
+        glUniform3fv(loc("jPos[0]"),count,p[0].data());
+    }
     map<int,GLuint> maps;
     GLint loc(const char* name) {return glGetUniformLocation(shader,name);}
     void value(const char* name,float x){glUniform1f(loc(name),x);}
-    void prepare(Buffer& buffer,const Model& m,const Catalog& catalog,int extra=-1) {
+    void prepare(Buffer& buffer,const Model& m,const Catalog& catalog,int joints,int extra=-1) {
+        // A palette contains only the active model's joints.
+        if(joints)
+            for(auto& skin:m.skin)for(size_t i=0;i<skin.weights.size();i++)
+                if(skin.weights[i] && skin.joints[i]>=joints)throw runtime_error("Invalid mesh joint index");
         buffer.init(m);
         auto ids=m.images;
         if(extra>=0) ids.push_back(extra);
@@ -213,8 +188,6 @@ struct Actors::Impl {
         glBindVertexArray(b.vao);
         unsigned first=0;
         for(size_t i=0;i<b.m->counts.size();++i) {
-            // The speed loader is separate and requires the original reload track.
-            if(kind==2 && i) break;
             int image=b.m->images[i];
             glUniform1i(loc("kind"),kind);
             glUniform1i(loc("eyes"),image<0);
@@ -226,29 +199,83 @@ struct Actors::Impl {
     void sprite(int kind) {
         glBindVertexArray(0);
         glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA,kind==5?GL_ONE:GL_ONE_MINUS_SRC_ALPHA);
+        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         glUniform1i(loc("kind"),kind);
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);
         glDepthMask(GL_TRUE);glDisable(GL_BLEND);
     }
-    ~Impl(){for(auto& [id,t]:maps)glDeleteTextures(1,&t);glDeleteProgram(shader);}
+    ~Impl(){
+        for(auto& [key,t]:ui)glDeleteTextures(1,&t);
+        glDeleteProgram(panel);
+        for(auto& [id,t]:maps)glDeleteTextures(1,&t);
+        glDeleteProgram(shader);
+    }
 };
-Actors::Actors(const World& world,const Catalog& catalog):impl(make_unique<Impl>()) {
+Actors::Actors(const World& world,const Catalog& catalog,const Retail& source):impl(make_unique<Impl>()),assets(source) {
+    impl->panel=sceneProgram(R"(#version 300 es
+uniform vec4 rect;
+out vec2 uv;
+void main(){
+    uv=vec2(gl_VertexID&1,gl_VertexID>>1);
+    gl_Position=vec4(rect.xy+uv*rect.zw,0.,1.);
+})",R"(#version 300 es
+precision highp float;
+in vec2 uv;
+uniform sampler2D imageMap;
+uniform vec4 tint;
+out vec4 color;
+void main(){color=texture(imageMap,uv)*tint;})");
+    glActiveTexture(GL_TEXTURE0);
+    for(auto& [key,t]:source.hud) {
+        auto& id=impl->ui[key];
+        glGenTextures(1,&id);glBindTexture(GL_TEXTURE_2D,id);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,t.width,t.height,0,GL_RGBA,GL_UNSIGNED_BYTE,t.rgba.data());
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    }
     glActiveTexture(GL_TEXTURE0);
     for(int i=0;i<2;++i) {
-        impl->prepare(impl->bodies[i],world.bodies[i],catalog);
-        impl->prepare(impl->heads[i],world.heads[i],catalog);
+        impl->prepare(impl->bodies[i],world.bodies[i],catalog,105);
+        impl->prepare(impl->heads[i],world.heads[i],catalog,0);
     }
-    impl->prepare(impl->hands,world.hands,catalog);
+    impl->prepare(impl->hands,world.hands,catalog,110);
     impl->metal=world.metal;
-    impl->prepare(impl->gun,world.revolver,catalog,world.metal);
+    impl->prepare(impl->gun,world.revolver,catalog,16,world.metal);
     impl->chalk=world.chalk;
-    impl->prepare(impl->burst,world.burst,catalog,world.chalk);
+    impl->prepare(impl->burst,world.burst,catalog,15,world.chalk);
     glBindTexture(GL_TEXTURE_2D,0);
     if(glGetError()) throw runtime_error("Actor upload failed");
 }
 Actors::~Actors()=default;
+void Actors::panels(const Solo& s,int w,int h) {
+    auto& r=*impl;
+    glUseProgram(r.panel);glActiveTexture(GL_TEXTURE0);
+    glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    float unit=min(w/1100.f,h/720.f),width=w/unit,height=h/unit;
+    auto draw=[&](string key,float left,float top,float sx,float sy,Vec color,float alpha){
+        glBindTexture(GL_TEXTURE_2D,r.ui.at(key));
+        glUniform4f(glGetUniformLocation(r.panel,"rect"),left*2/width-1,1-top*2/height,2*sx/width,-2*sy/height);
+        glUniform4f(glGetUniformLocation(r.panel,"tint"),color[0],color[1],color[2],alpha);
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+    };
+    draw("panel_rnd",0,height-200,224,200,{.03,.015,.01},.9);
+    draw("panel_ammo",width-328,height-192,328,192,{.03,.015,.01},.9);
+    draw("ammo_elmclipamo",width-151,height-97,72,72,{1,.72,.44},1);
+    draw("ammo_elmttlamo",width-69,height-73,40,32,{1,.72,.44},1);
+    if(s.round<=5) {
+        auto key="rnd_mrk"+to_string(s.round)+"def";
+        auto& t=assets.hud.at(key);
+        draw(key,30,height-115,t.width*.66f,t.height*.66f,{3,2,2},1);
+    } else {
+        float x=23;
+        for(char digit:to_string(s.round)){
+            draw(string("rnd_nmbr")+digit,x,height-114,50,75,{2,2,2},1);
+            x+=40;
+        }
+    }
+    glDisable(GL_BLEND);glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
+}
 void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
     auto& r=*impl;
     auto c=s.camera;
@@ -266,9 +293,8 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
         for(auto& e:s.enemies) {
             glUniform3fv(r.loc("origin"),1,e.feet.data());
             if(e.fall<.6f)r.sprite(6);
-            r.value("yaw",e.yaw);r.value("stride",e.stride);
-            r.value("reach",sin(e.windup*7.9f));
-            r.value("fall",min(1.f,e.fall*1.03f));
+            r.value("yaw",e.yaw);
+            r.palette(assets.pose(e.id,e.stride,e.windup,e.fall));
             r.value("flinch",e.hurt/.14f);
             r.draw(r.bodies[e.id%2],0);
             r.draw(r.heads[(e.id/2)%2],1);
@@ -279,18 +305,23 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
     glUseProgram(r.shader);
     glUniform2f(r.loc("zoom"),1.72f*h/w,1.72f);
     r.value("aim",s.aim);r.value("kick",s.kick/.135f);
-    r.value("load",s.reload/1.65f);r.value("knife",sin(s.knife*6.98f));
+    glUniform3f(r.loc("alignView"),0,4.315f,s.burst?2.02f:2.74f);
     r.value("sway",sin(s.bob)*s.pace*(1-s.aim)*.24f);
     glUniform1i(r.loc("metalMap"),3);
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,r.maps.at(r.metal));
     glActiveTexture(GL_TEXTURE0);
+    auto& idle=s.burst?assets.burstIdle:assets.idle;
+    auto& fire=s.burst?assets.burstFire:assets.fire;
+    auto& reload=s.burst?(s.mag?assets.burstReload:assets.burstEmpty):assets.reload;
+    const Pose& view=s.burst && s.knife>0?assets.melee.sample(1-s.knife/.45f):
+                     s.reload>0?reload.sample(1-s.reload/1.65f):
+                     s.kick>0?fire.sample(1-s.kick/.135f):idle.frames.front();
+    r.palette(view,s.burst?15:16,110);
     if(s.burst)r.draw(r.burst,3);
     else r.draw(r.gun,2);
+    r.palette(view,110);
     r.draw(r.hands,4);
-    if(s.kick>.08f) {
-        glDisable(GL_DEPTH_TEST);
-        r.sprite(5);
-    }
+
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,0);
     glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(0);glDisable(GL_DEPTH_TEST);

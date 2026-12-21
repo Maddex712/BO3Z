@@ -10,7 +10,7 @@ struct Match {
     t7::Solo game;
     Screen screen=Screen::ready;
     bool explore=false;
-    Match(t7::Walker& player,const t7::World& w):game(player,w){}
+    Match(t7::Walker& player,const t7::World& w,const t7::Retail& assets):game(player,w,assets){}
     void start(){
         if(screen!=Screen::paused) game.reset();
         screen=Screen::playing;
@@ -21,10 +21,10 @@ struct Match {
         if(!game.health)screen=Screen::dead;
     }
 };
-inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& actors,Hud& hud) {
+inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& actors,Hud& hud,int bank) {
     auto& game=match.game;
     Sound sound(SDL_GetCurrentAudioDriver()!=nullptr ||
-                (getenv("SDL_AUDIODRIVER") && string_view(getenv("SDL_AUDIODRIVER"))=="dummy"));
+                (getenv("SDL_AUDIODRIVER") && string_view(getenv("SDL_AUDIODRIVER"))=="dummy"),bank);
     auto check=[](bool valid,const char* why){if(!valid)throw runtime_error(why);};
     constexpr int w=1280,h=720;
     auto draw=[&](string name){
@@ -43,6 +43,13 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     match.start();
     auto spawn=draw("spawn");
     check(spawn!=title,"Start screen did not clear");
+    game.kick=.09f;
+    check(draw("fire")!=spawn,"Missing fire animation");
+    game.kick=0;game.reload=.88f;
+    check(draw("cylinder")!=spawn,"Missing reload animation");
+    game.reload=0;game.aim=1;
+    draw("aim");
+    game.aim=0;
     for(int i=0;i<480;i++) match.update(1.f/60,{});
     check(game.alive()>=2 && game.health==100,"Spawn pacing failed");
     auto wave=draw("wave");
@@ -79,6 +86,9 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     game.camera.yaw=0;
     for(int i=0;i<20;i++)match.update(1.f/60,{});
     draw("rk5");
+    game.aim=1;
+    draw("rk5-aim");
+    game.aim=0;
     for(int i=0;i<30;i++)match.update(1.f/60,{.fire=i==0});
     check(game.mag==12,"Burst did not fire three shots");
     match.update(1.f/60,{.swapGun=true});
@@ -108,7 +118,8 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
         float best=1e6f;
         for(auto& e:game.enemies) if(e.health>0) {
             auto eye=game.camera.eye;
-            float x=e.feet[0]-eye[0],y=e.feet[1]-eye[1],z=e.feet[2]+(game.round==1?47:65)-eye[2];
+            auto aim=game.round==1?e.feet:game.head(e);
+            float x=aim[0]-eye[0],y=aim[1]-eye[1],z=aim[2]+(game.round==1?47:0)-eye[2];
             float d=hypot(x,y);
             if(d>=best)continue;
             best=d;

@@ -1,9 +1,9 @@
 #pragma once
 #include "scene.h"
 #include "walk.h"
+#include "retail.h"
 
 namespace t7 {
-enum class Cue { shot,empty,load,hit,kill,hurt,swing,round,death,growl,buy };
 struct Input {
     float forward=0,right=0;
     bool sprint=false,jump=false,fire=false,aim=false,reload=false,melee=false,supply=false;
@@ -28,13 +28,15 @@ struct Solo {
     int capacity() const {return burst?15:8;}
     int stock() const {return burst?120:64;}
     bool atWall() const;
-    Solo(Walker&,const World&);
+    Solo(Walker&,const World&,const Retail&);
+    Vec head(const Enemy&) const;
     void reset();
     void advance(float seconds,Input input);
     size_t nodes() const {return cells.size();}
     const std::vector<Vec>& entryPoints() const {return doors;}
     int alive() const;
 private:
+    const Retail& assets;
     struct Cell { Vec p; std::vector<int> edges; int next=-1; };
     std::vector<Cell> cells;
     std::vector<Vec> doors;

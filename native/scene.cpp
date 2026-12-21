@@ -11,14 +11,17 @@ using namespace std;
 const char* vs=R"(#version 300 es
 layout(location=0) in vec3 pos;
 layout(location=1) in vec2 uv;
+layout(location=2) in vec4 meshNormal;
 uniform vec3 eye,forwardAxis,rightAxis,upAxis;
 uniform vec2 zoom;
 uniform mat3 basis;
 uniform vec3 origin;
 out highp vec2 st;
 out highp vec3 world;
+out highp vec3 surfaceNormal;
 void main(){
     world=basis*pos+origin;
+    surfaceNormal=basis*(meshNormal.xyz*2.-1.);
     vec3 v=world-eye;
     float d=dot(v,forwardAxis);
     gl_Position=vec4(dot(v,rightAxis)*zoom.x,dot(v,upAxis)*zoom.y,
@@ -48,6 +51,7 @@ const char* fs=R"(#version 300 es
 precision highp float;
 in vec2 st;
 in vec3 world;
+in vec3 surfaceNormal;
 uniform vec3 eye;
 uniform sampler2D baseMap;
 uniform int mode;
@@ -82,7 +86,8 @@ float daylight(vec3 p){
 }
 void main(){
     vec3 view=eye-world;
-    vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+    vec3 n=normalize(surfaceNormal);
+    if(dot(n,view)<0.)n=-n;
     vec4 albedo=mode==0?vec4(.41,.40,.39,1.):texture(baseMap,st);
     albedo.rgb*=tint;
     if(mode>=2 && albedo.a<.38)discard;
@@ -323,6 +328,9 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
                           reinterpret_cast<void*>(offsetof(WorldVertex,u)));
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2,4,GL_UNSIGNED_INT_2_10_10_10_REV,GL_TRUE,sizeof(WorldVertex),
+                          reinterpret_cast<void*>(offsetof(WorldVertex,normal)));
+    glEnableVertexAttribArray(2);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,r.buffers[1]);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,w.indices.size()*sizeof(uint32_t),w.indices.data(),GL_STATIC_DRAW);
     glActiveTexture(GL_TEXTURE0);

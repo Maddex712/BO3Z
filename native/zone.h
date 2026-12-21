@@ -18,6 +18,7 @@ struct Result {
     std::string summary;
     Texture texture;
 };
+Texture inlineImage(const std::string& name,std::span<const uint8_t> bytes);
 struct Mesh {
     std::string name;
     std::vector<uint16_t> indices;
@@ -32,7 +33,7 @@ struct ScriptStats {
 struct ProgramInfo { ScriptStats server, client; };
 // Caller retains fd. Only the patch's uncompressed block is live during each call.
 void streamPatch(int fd,const std::function<void(std::span<const uint8_t>)>& consume);
-void readCore(int fd,size_t offset,std::span<uint8_t> dest);
+void streamCore(int fd,const std::function<void(std::span<const uint8_t>)>& consume);
 class Scripts {
     struct Impl;
     std::unique_ptr<Impl> impl;

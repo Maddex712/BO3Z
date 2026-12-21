@@ -1,5 +1,22 @@
 # Progress log
 
+## 2026-12-20 • Android solo and original Steam animations
+
+**The Android launcher now opens solo Shadows of Evil.** The ARM64 and x86_64 APKs use the same C++ simulation and renderer. [Build, local game preparation and controls](TESTING.md#android-builds-on-windows)
+
+- Decoded two walks, an attack and a death from the Zombies fastfile. The 105-joint enemy skeleton drives the mesh and the head target. The Detective's 110-joint hand skeleton uses the original first-person tracks for the Bloodhound and RK5. The two weapons have separate joint palettes for moving parts.
+- Read the packed vertex normals for world surfaces, props, weapons and characters. Skinning rotates normals with their vertices. Lighting, exposure, attachment placement, aiming offsets and animation timing still need work.
+- Read 19 HUD textures and the Refrigerator Deluxe typeface from the game. The layout and menu are native. The sound bank supplies 19 FLAC clips. Reload sound events come from the weapon animation tracks. The Bloodhound currently uses the shared pistol decay sound. Unmapped events, including the round cue, remain silent.
+- Staged local assets for PC testing with 27,779 unique stream references. The APK and public repository contain no game data.
+
+### Checks on PC
+
+The Android API 33 emulator loaded the saved folder and rendered the starting alley. Injected gamepad key events exercised starting, firing, reloading, pausing, resuming and restarting. The player moved down the street, took damage and died. Android reported success for all 19 sound loads. No audible output or physical controls were tested.
+
+The desktop solo test reached round 3 with 14 kills. The desktop and ARM64 CPU runs matched on all ten installed Zombies maps, including 54,488 actor vertices, 579 decoded poses and 19 HUD images on Shadows of Evil. Both CPU tests checked the reload event sequence and a lethal attack followed by a reset. The walking routes and truck approach passed.
+
+Testing remains on PC. Original scripts, the complete map and exact gameplay balance are still pending. The earlier asset-inspector, procedural animation and synthesized audio notes below describe older builds.
+
 ## 2026-12-20 • First playable solo rounds on PC
 
 **Shadows of Evil now opens at a solo start screen.** Survive in the starting alley with the Bloodhound, buy the RK5 from the chalk outline on the right wall beyond the truck, or use Tab from a menu to explore. The prototype runs locally in C++ with SDL2 and OpenGL ES 3. [Setup and controls](TESTING.md#shadows-of-evil-viewer)
