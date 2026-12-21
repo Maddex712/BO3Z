@@ -82,9 +82,17 @@ struct MapProgram {
         int state=0,glow=0;
         bool positioned=false,oriented=false,visible=false,usable=false;
     } crane;
+    struct Ambush {
+        size_t pc=0;
+        std::string district;
+        float start=-1,open=-1,close=-1;
+        int mask=0;
+        struct Spawn {float time;unsigned point;};
+        std::vector<Spawn> spawns;
+    } ambush;
     std::shared_ptr<const Bytes> craftCode;
     bool advanceCrane(float time);
-    void takePen();
+    void takePen(float time);
     void placePen();
     int beastCharges=0;
     float mana=0;

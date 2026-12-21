@@ -21,20 +21,20 @@ uniform vec2 zoom;
 uniform int kind;
 uniform vec4 jRot[110];
 uniform vec3 jPos[110];
-// The breakable crate exceeds the GLES 3.0 default vertex uniform limit.
-// Its full palette fits within one 16 KiB uniform block.
-layout(std140) uniform CargoRig {vec4 cRot[273];vec4 cPos[273];};
-uniform bool cargoRig;
+// The crate and Keeper exceed the GLES 3.0 default vertex uniform limit.
+// Either full palette fits within one 16 KiB uniform block.
+layout(std140) uniform WideRig {vec4 cRot[273];vec4 cPos[273];};
+uniform bool wideRig;
 uniform float yaw,clockTime,aim,sway,armSide;
 uniform vec3 alignView;
 out vec2 uv;
 out vec3 pos;
 mat2 rot(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
 vec3 spin(vec3 v,int j){
-    vec4 q=cargoRig?cRot[j]:jRot[j];
+    vec4 q=wideRig?cRot[j]:jRot[j];
     return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);
 }
-vec3 pose(vec3 v,int j){return spin(v,j)+(cargoRig?cPos[j].xyz:jPos[j]);}
+vec3 pose(vec3 v,int j){return spin(v,j)+(wideRig?cPos[j].xyz:jPos[j]);}
 void skin(out vec3 v){
     v=vec3(0.);
     surfaceNormal=vec3(0.);
@@ -206,17 +206,18 @@ struct Buffer {
 }
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
-    Buffer bodies[2],heads[2],gun,hands,burst,gate;
+    Buffer bodies[2],heads[2],gun,hands,burst,gate,keeper;
     Buffer tentacles[2],key,gargoyle,powerBox,stairs,grill,crane,cargo,pen;
-    GLuint cargoBuffer=0;
-    void cargoPalette(const Pose& pose) {
-        array<Quat,546> joints;
-        for(size_t i=0;i<273;i++) {
+    GLuint wideBuffer=0;
+    void widePalette(const Pose& pose) {
+        array<Quat,546> joints{};
+        if(pose.size()>273)throw runtime_error("Oversized bone palette");
+        for(size_t i=0;i<pose.size();i++) {
             joints[i]=pose.at(i).rotation;
             auto p=pose[i].translation;
             joints[i+273]={p[0],p[1],p[2],0};
         }
-        glBindBuffer(GL_UNIFORM_BUFFER,cargoBuffer);
+        glBindBuffer(GL_UNIFORM_BUFFER,wideBuffer);
         glBufferData(GL_UNIFORM_BUFFER,sizeof(joints),joints.data(),GL_STREAM_DRAW);
     }
     map<string,Buffer> power;
@@ -299,7 +300,7 @@ struct Actors::Impl {
         glDepthMask(GL_TRUE);glDisable(GL_BLEND);
     }
     ~Impl(){
-        glDeleteBuffers(1,&cargoBuffer);
+        glDeleteBuffers(1,&wideBuffer);
         for(auto& [key,t]:ui)glDeleteTextures(1,&t);
         glDeleteProgram(panel);
         for(auto& [id,t]:maps)glDeleteTextures(1,&t);
@@ -338,15 +339,16 @@ void main(){
         impl->prepare(impl->bodies[i],world.bodies[i],catalog,105);
         impl->prepare(impl->heads[i],world.heads[i],catalog,0);
     }
+    impl->prepare(impl->keeper,world.keeper,catalog,130);
     impl->prepare(impl->hands,world.hands,catalog,110);
     impl->prepare(impl->gate,world.gate,catalog,0);
     impl->prepare(impl->stairs,world.staircase,catalog,73);
     impl->prepare(impl->pen,world.pen,catalog,0);
     impl->prepare(impl->crane,world.crane,catalog,31);
     impl->prepare(impl->cargo,world.cargo,catalog,273);
-    glGenBuffers(1,&impl->cargoBuffer);
-    impl->cargoPalette(source.cargo.frames.front());
-    glUniformBlockBinding(impl->shader,glGetUniformBlockIndex(impl->shader,"CargoRig"),0);
+    glGenBuffers(1,&impl->wideBuffer);
+    impl->widePalette(source.cargo.frames.front());
+    glUniformBlockBinding(impl->shader,glGetUniformBlockIndex(impl->shader,"WideRig"),0);
     impl->prepare(impl->grill,world.grill,catalog,104);
     impl->prepare(impl->gargoyle,world.gargoyle,catalog,0);
     impl->prepare(impl->powerBox,world.powerBox,catalog,3);
@@ -425,7 +427,7 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
     }
     scene.draw(c,w,h,textures,[&](float zx,float zy){
         glUseProgram(r.shader);
-        glBindBufferBase(GL_UNIFORM_BUFFER,0,r.cargoBuffer);
+        glBindBufferBase(GL_UNIFORM_BUFFER,0,r.wideBuffer);
         glUniform2f(r.loc("zoom"),zx,zy);
         glUniform3fv(r.loc("eye"),1,c.eye.data());
         glUniformMatrix3fv(r.loc("axes"),1,GL_FALSE,axes);
@@ -452,10 +454,10 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             r.value("yaw",base.yaw+2*atan2(q[2],q[3]));
             glUniform3fv(r.loc("origin"),1,s.map.crateStart.pos.data());
             float phase=min(age/assets.cargo.duration(),1.f);
-            r.cargoPalette(assets.cargo.sample(phase));
-            glUniform1i(r.loc("cargoRig"),1);
+            r.widePalette(assets.cargo.sample(phase));
+            glUniform1i(r.loc("wideRig"),1);
             r.draw(r.cargo,18,s.map.cargoMaterials.data(),&assets.cargoVisibility,phase);
-            glUniform1i(r.loc("cargoRig"),0);
+            glUniform1i(r.loc("wideRig"),0);
         }
         if(state.visible || s.penPlaced) {
             auto& p=s.penPlaced?s.map.penTable:s.map.penDrop;
@@ -518,11 +520,19 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             r.draw(*pickups[i],8);
         }
         for(auto& e:s.enemies) {
+            if(e.keeper && e.health<=0)continue;
             glUniform3fv(r.loc("origin"),1,e.feet.data());
             if(e.fall<.6f)r.sprite(6);
             r.value("yaw",e.yaw);
-            r.palette(assets.pose(e.id,e.stride,e.windup,e.fall));
             r.value("flinch",e.hurt/.14f);
+            if(e.keeper) {
+                r.widePalette(assets.keeperPose(e.stride,e.windup));
+                glUniform1i(r.loc("wideRig"),1);
+                r.draw(r.keeper,0);
+                glUniform1i(r.loc("wideRig"),0);
+                continue;
+            }
+            r.palette(assets.pose(e.id,e.stride,e.windup,e.fall));
             r.draw(r.bodies[e.id%2],0);
             r.draw(r.heads[(e.id/2)%2],1);
         }

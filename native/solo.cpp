@@ -171,6 +171,8 @@ void Solo::advanceSearch(size_t budget) {
     for(auto& e:enemies)if(e.health>0) {
         auto p=cells[nearest(e.feet)].p;
         if(distance(p,e.feet)>72 || abs(p[2]-e.feet[2])>45) {
+            // Memento guards are independent of the normal wave budget.
+            if(e.keeper)continue;
             e.health=0;e.fall=3;remaining++;
         }
     }
@@ -466,7 +468,7 @@ bool Solo::beastInput(Input& in) {
         if(nearKey()) {
             hasKey=true;scripts.keyVisible=scripts.keyGlow=false;sounds.push_back(Cue::grab);in.interact=false;
         } else if(nearPen()) {
-            scripts.takePen();hasPen=true;activate(scripts.crane.found);
+            scripts.takePen(elapsed);hasPen=true;activate(scripts.crane.found);
             sounds.push_back(Cue::memento);in.interact=false;
         } else if(atMagicianTable()) {
             scripts.placePen();hasPen=false;penPlaced=true;
@@ -523,7 +525,7 @@ int Solo::alive() const {
     return count_if(enemies.begin(),enemies.end(),[](auto& e){return e.health>0;});
 }
 Vec Solo::head(const Enemy& e) const {
-    auto [x,y,z]=assets.head(e.id,e.stride,e.windup);
+    auto [x,y,z]=e.keeper?assets.keeperAim(e.stride,e.windup):assets.head(e.id,e.stride,e.windup);
     return {e.feet[0]+x*cos(e.yaw)-y*sin(e.yaw),e.feet[1]+x*sin(e.yaw)+y*cos(e.yaw),e.feet[2]+z};
 }
 void Solo::fight(bool slash) {
@@ -553,8 +555,8 @@ void Solo::fight(bool slash) {
     if(lethal) {
         kills++;
         score(slash?130:head?100:60);
-        if(earned>nextDrop)dropAt(victim->feet);
-        sounds.push_back(Cue::kill);
+        if(!victim->keeper && earned>nextDrop)dropAt(victim->feet);
+        sounds.push_back(victim->keeper?Cue::keeperDeath:Cue::kill);
     } else {score(10);sounds.push_back(Cue::hit);}
 }
 void Solo::score(int base) {
@@ -619,6 +621,31 @@ void Solo::updatePickups() {
         collect(drop.type);return true;
     });
 }
+void Solo::updateAmbush(float previous) {
+    auto& a=scripts.ambush;
+    if(a.start<0 || previous>a.start+a.close)return;
+    auto crosses=[&](float t){return previous<a.start+t && elapsed>=a.start+t;};
+    if(crosses(a.open))sounds.push_back(Cue::portalStart);
+    if(crosses(a.close))sounds.push_back(Cue::portalEnd);
+    for(auto [time,index]:a.spawns)if(crosses(time)) {
+        auto portal=map.keeperSpawns.at(index);
+        auto floor=portal.pos;floor[2]-=48;
+        // Portal centers are chest high. The market stall overlaps the
+        // second point, so search outward in its facing direction first.
+        bool found=false;
+        for(int r=0;r<=64 && !found;r+=4)for(int j=0;j<(r?16:1);j++) {
+            auto p=floor;
+            float yaw=portal.yaw+j*.39269908f;
+            p[0]+=r*cos(yaw);p[1]+=r*sin(yaw);
+            if(!player.stand(p))continue;
+            Enemy guard{p,int(index),100+min(round-1,50)*40};
+            guard.yaw=portal.yaw;guard.keeper=true;
+            enemies.push_back(guard);
+            found=true;break;
+        }
+        if(!found)throw runtime_error("Keeper portal has no walkable exit");
+    }
+}
 void Solo::pursue(Enemy& e) {
     decay(e.hurt);decay(e.cooldown);
     if(e.health<=0){e.fall+=dt;return;}
@@ -633,8 +660,10 @@ void Solo::pursue(Enemy& e) {
         return player.trace(o,v,n)>=n;
     };
     if(e.windup>0) {
+        float previous=e.windup;
         decay(e.windup);
-        if(!e.windup && gap<55 && !invincible && abs(p[2]-e.feet[2])<55 && visible()) {
+        float strike=e.keeper?assets.keeperAttack.duration()-assets.keeperStrike:0;
+        if(previous>strike && e.windup<=strike && gap<55 && !invincible && abs(p[2]-e.feet[2])<55 && visible()) {
             health=max(0,health-34);
             hurt=.55f;healDelay=3.5f;invincible=.42f;
             if(!health && quickRevive) {
@@ -650,7 +679,10 @@ void Solo::pursue(Enemy& e) {
     }
     if(gap<43 && visible()) {
         e.yaw=atan2(p[1]-e.feet[1],p[0]-e.feet[0]);
-        if(!e.cooldown){e.windup=.39f;e.cooldown=1.2f;sounds.push_back(Cue::swing);}
+        if(!e.cooldown) {
+            e.windup=e.keeper?assets.keeperAttack.duration():.39f;e.cooldown=1.2f;
+            sounds.push_back(e.keeper?Cue::keeperHit:Cue::swing);
+        }
         return;
     }
     int node=nearest(e.feet);
@@ -658,7 +690,8 @@ void Solo::pursue(Enemy& e) {
     if(node==goal || (gap<65 && visible())) target=p;
     auto v=delta(target,e.feet);
     float norm=max(.1f,hypot(v[0],v[1]));
-    float speed=min(124,45+7*round+(e.id%3)*4)*(e.hurt>0?.3f:1.f);
+    float speed=e.keeper?assets.keeperTravel/assets.keeperRun.duration():min(124,45+7*round+(e.id%3)*4);
+    if(e.hurt>0)speed*=.3f;
     float dx=v[0]/norm,dy=v[1]/norm;
     for(auto& other:enemies) if(&other!=&e && other.health>0) {
         float space=distance(other.feet,e.feet);
@@ -682,16 +715,20 @@ void Solo::pursue(Enemy& e) {
     }
     float travel=distance(next,e.feet);
     e.stuck=travel<.1f?e.stuck+dt:0;
-    if(e.stuck>1) {next=cells[node].p;e.stuck=0;}
+    if(e.stuck>1) {
+        if(!e.keeper || distance(e.feet,cells[node].p)<36)next=cells[node].p;
+        e.stuck=0;
+    }
     float turn=atan2(v[1],v[0])-e.yaw;
     e.yaw+=clamp(atan2(sin(turn),cos(turn)),-.12f,.12f);
-    e.stride+=travel*.096f;
+    e.stride+=e.keeper?travel:travel*.096f;
     e.feet=next;
 }
 void Solo::tick(Input input) {
     if(!health) return;
     float beforeTick=elapsed;
     elapsed+=dt;
+    updateAmbush(beforeTick);
     if(scripts.crane.state) {
         float start=scripts.crane.started;
         for(auto clip:{&assets.crane,&assets.cargo})for(auto [t,cue]:clip->events) {
@@ -815,7 +852,8 @@ void Solo::tick(Input input) {
     advanceSearch(7);
     for(auto& e:enemies) {pursue(e);if(!health || recovery)return;}
     erase_if(enemies,[](auto& e){return e.fall>2.35f;});
-    if(!remaining && !alive()) {
+    int wave=count_if(enemies.begin(),enemies.end(),[](auto& e){return !e.keeper && e.health>0;});
+    if(!remaining && !wave) {
         if(!nextRound) nextRound=5;
         decay(nextRound);
         if(!nextRound) {
@@ -826,7 +864,7 @@ void Solo::tick(Input input) {
         }
     }
     decay(spawnDelay);
-    if(remaining && !spawnDelay && alive()<9 && !doors.empty()) {
+    if(remaining && !spawnDelay && wave<9 && !doors.empty()) {
         auto spawnPoint=doors[(serial+1)%doors.size()];
         for(auto door:doors) if(distance(player.feet(),spawnPoint)<180 &&
             distance(player.feet(),door)>distance(player.feet(),spawnPoint)) spawnPoint=door;

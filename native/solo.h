@@ -15,6 +15,7 @@ struct Enemy {
     Vec feet;
     int id,health;
     float yaw=0,stride=0,windup=0,cooldown=0,hurt=0,fall=0,stuck=0;
+    bool keeper=false;
 };
 struct Solo {
     struct Drop {
@@ -123,6 +124,7 @@ private:
     int nearest(Vec p) const;
     void tick(Input input);
     void fight(bool slash);
+    void updateAmbush(float previous);
     void pursue(Enemy& e);
 };
 }

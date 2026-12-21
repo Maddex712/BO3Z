@@ -272,7 +272,7 @@ int main(int argc,char** argv) try {
             }
             unsigned actorVertices=0;
             for(auto m:{&w.revolver,&w.hands,&w.burst,&w.bodies[0],&w.bodies[1],&w.heads[0],&w.heads[1],
-                        &w.tentacles[0],&w.tentacles[1],&w.summoningKey}) {
+                        &w.tentacles[0],&w.tentacles[1],&w.summoningKey,&w.keeper}) {
                 if(m->vertices.empty() || m->skin.size()!=m->vertices.size() || m->counts.size()!=m->images.size())
                     throw runtime_error("Actor mesh regression");
                 geometry.add(m->indices);geometry.add(m->vertices);geometry.add(m->skin);
@@ -310,7 +310,16 @@ int main(int argc,char** argv) try {
                    script.advanceCrane(11.49f) || c.visible || !script.advanceCrane(11.5f) ||
                    !c.visible || !c.usable || c.glow!=3 || script.advanceCrane(20))
                     throw runtime_error("Incorrect crane schedule");
-                script.takePen();
+                script.takePen(12);
+                auto& a=script.ambush;
+                if(a.pc || a.start!=12 || a.mask!=8 || a.open!=.25f || abs(a.close-5.85f)>.001f ||
+                   a.spawns.size()!=2 || a.spawns[0].point!=0 || a.spawns[1].point!=1 ||
+                   abs(a.spawns[0].time-2.75f)>.001f || abs(a.spawns[1].time-2.8f)>.001f)
+                    throw runtime_error("Incorrect Keeper portal sequence");
+                if(w.keeperSpawns.size()!=2 || assets.keeperRun.frames.size()!=58 ||
+                   assets.keeperAttack.frames.size()!=32 || abs(assets.keeperStrike-.6f)>.001f ||
+                   assets.keeperAim(0,0)[2]<55 || assets.keeperAim(0,0)[2]>85)
+                    throw runtime_error("Keeper animation mismatch");
                 if(c.visible || c.usable || c.glow || c.found!="memento_magician_found")
                     throw runtime_error("Invalid pen inventory");
                 script.placePen();
@@ -356,6 +365,7 @@ int main(int argc,char** argv) try {
                            &assets.burstIdle,&assets.burstFire,&assets.burstReload,&assets.burstEmpty,&assets.melee,
                            &assets.beastIdle[0],&assets.beastIdle[1],&assets.beastStrike[0],&assets.beastRaise[0],
                            &assets.beastRun[0],&assets.beastShock,&assets.keyIdle,&assets.crane,&assets.cargo,
+                           &assets.keeperRun,&assets.keeperAttack,
                            &assets.grappleOut,&assets.grapplePull,&assets.grappleIn,&assets.boxStart,&assets.boxIdle}) {
                 if(clip->frames.size()<2 || !(clip->fps>0)) throw runtime_error("Missing XAnim frames");
                 poses+=clip->frames.size();

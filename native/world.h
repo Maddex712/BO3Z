@@ -83,7 +83,9 @@ struct World {
     struct Placement {Vec pos{};float yaw=0;};
     Placement craneBase,crateStart,crateEnd,penDrop,penTable,ritualTable;
     Vec ritualTrigger{};
-    Model crane,cargo,pen;
+    std::vector<Placement> keeperSpawns;
+    Model crane,cargo,pen,keeper;
+    ViewModel keeperRig;
     ViewModel craneRig,cargoRig;
     std::array<Material,10> craneMaterials;
     std::array<Material,11> cargoMaterials;

@@ -59,7 +59,7 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     bool box=rest && rig.size()==3;
     bool cargo=rest && rig.size()==273,crane=rest && rig.size()==31;
     bool stair=rest && (rig.size()==73 || rig.size()==104 || cargo || crane);
-    bool key=rest && (rig.size()==41 || box || stair);
+    bool key=rest && (rig.size()==41 || box || stair || rig.size()==130);
     check((key || beast || rig.size()==(rest?(burst?125:126):105)) && start>=240 && start+name.size()<b.size() && string_view((char*)b.data()+start,name.size())==name,
           "Unsupported animation revision");
     auto u16=[&](size_t p){return read<uint16_t>(b,p);};
@@ -67,7 +67,7 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
     auto n=read<array<uint16_t,10>>(b,start-200);
     auto last=u16(start-216);
     int channels=n[9];
-    int expected=stair?int(rig.size())-1:key?(box?2:1):rest?(burst?117:121):108;
+    int expected=stair || rig.size()==130?int(rig.size())-1:key?(box?2:1):rest?(burst?117:121):108;
     check(n[1]==(crane?2:0) && n[3]==(crane?4:rig.size()==104?1:0) &&
           (beast?(channels>=75 && channels<=194):channels==expected) && n[0]+n[1]+n[2]+n[3]+n[4]==channels &&
           n[5]+n[6]+n[7]+n[8]==channels && last && last<=560,"Unsupported XAnim tracks");
@@ -248,6 +248,16 @@ Clip decodeClip(const vector<Joint>& rig,const Bytes& b,const vector<string>& na
 const Pose& Clip::sample(float fraction) const {
     return frames.at(size_t(clamp(fraction,0.f,1.f)*(frames.size()-1)+.5f));
 }
+const Pose& Retail::keeperPose(float travel,float swing) const {
+    if(swing>0)return keeperAttack.sample(1-swing/keeperAttack.duration());
+    return keeperRun.sample(fmod(travel/keeperTravel,1.f));
+}
+Vec Retail::keeperAim(float travel,float swing) const {
+    auto& joint=keeperPose(travel,swing).at(70);
+    auto pos=rotate(joint.rotation,keeperHead);
+    for(int k=0;k<3;k++)pos[k]+=joint.translation[k];
+    return pos;
+}
 const Pose& Retail::pose(int id,float stride,float windup,float fall) const {
     if(fall>0)return death.sample(fall/2.26f);
     if(windup>0)return attack.sample(1-windup/.39f);
@@ -354,6 +364,19 @@ Retail::Retail(const World& world,int commonFd,int uiFd) {
             grappleIn=clip("grapple_in",0x545f933);
         }
     }
+    auto& keeper=world.keeperRig;
+    keeperHead=keeper.bind.at(70).translation;
+    constexpr size_t run=0xefafb58-0xef9e000,attackAt=0xef9edd5-0xef9e000;
+    keeperRun=decodeClip(keeper.rig,keeper.tracks,keeper.names,"ai_zombie_zod_keeper_run_v1",run,90,&keeper.bind);
+    keeperAttack=decodeClip(keeper.rig,keeper.tracks,keeper.names,"ai_zombie_zod_keeper_attack_v3",attackAt,36,&keeper.bind);
+    auto notesAt=[&](size_t at){return at+strlen((const char*)keeper.tracks.data()+at)+1+4*read<uint16_t>(keeper.tracks,at-182);};
+    auto melee=notesAt(attackAt);
+    check(keeper.names.at(read<unsigned>(keeper.tracks,melee+8))=="zombie_melee","Missing Keeper melee note");
+    keeperStrike=read<float>(keeper.tracks,melee+4)*keeperAttack.duration();
+    auto motion=notesAt(run)+16*keeper.tracks.at(run-48);
+    keeperTravel=read<float>(keeper.tracks,motion+44)*65535.f;
+    check(keeperTravel>100 && keeperTravel<400 && keeperStrike>0 && keeperStrike<keeperAttack.duration(),
+          "Invalid Keeper timing");
     auto& arm=world.craneRig;
     auto& crate=world.cargoRig;
     crane=decodeClip(arm.rig,world.boxRig.tracks,arm.names,"p7_fxanim_zm_zod_crane_crate_anim",
@@ -528,6 +551,10 @@ vector<Sample> samples(int fd,int levelFd) {
     add(688,"crane_box_impact.");
     add(789,"relic_pickup.");
     add(804,"ritual_piece_place.");
+    add(754,"portal_spawn_0.");
+    add(749,"portal_end_0.");
+    add(464,"keeper_attack.");
+    add(482,"vox_death_0.");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

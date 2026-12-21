@@ -146,6 +146,29 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
     match.update(1.f/60,{.interact=true});
     check(game.hasPen && !game.nearPen() && game.flags.contains("memento_magician_found"),"Pen inventory failed");
     draw("pen-taken");
+    auto guards=[&](){return count_if(game.enemies.begin(),game.enemies.end(),[](auto& e){return e.keeper && e.health>0;});};
+    auto lookAtGuard=[&](int id) {
+        for(auto& e:game.enemies)if(e.keeper && e.id==id && e.health>0) {
+            facePoint(game.head(e));return;
+        }
+        throw runtime_error("Missing Keeper");
+    };
+    check(!guards(),"Premature Keeper");
+    match.pause();for(int i=0;i<200;i++)match.update(1.f/60,{});
+    check(!guards(),"Paused Keeper spawn");match.start();
+    for(int i=0;i<162;i++)match.update(1.f/60,{});
+    check(!guards(),"Keeper arrived before portal");
+    for(int i=0;i<10;i++)match.update(1.f/60,{});
+    check(guards()==2,"Missing Keeper pair");
+    lookAtGuard(1);draw("keeper-spawn");
+    for(int i=0;i<50;i++)match.update(1.f/60,{});
+    lookAtGuard(1);draw("keeper-run");
+    for(int i=0;i<180 && guards() && game.health;i++) {
+        for(auto& e:game.enemies)if(e.keeper && e.health>0) {facePoint(game.head(e));break;}
+        match.update(1.f/60,{.fire=i%15==0});
+    }
+    cout<<"Keeper guards "<<guards()<<", HP "<<game.health<<", kills "<<game.kills<<endl;
+    check(game.health && !guards() && game.kills>=2 && game.hasPen,"Keeper fight failed");
     cout<<"PASS Junction crane, pause, release, impact, human Fountain Pen pickup"<<endl;
     game.selectDistrict(1);match.start();
     check(!game.hasPen && !crane.state && !crane.visible && !game.flags.contains("memento_magician_found"),

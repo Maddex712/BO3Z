@@ -73,6 +73,9 @@ vector<Vec> starts(string_view text,World& world) {
         bool pen=name=="memento_magician_drop_point" || name=="quest_ritual_item_placed_magician";
         bool table=name=="ritual_pedestal" && value("script_string")=="ritual_magician";
         bool useTable=name=="quest_ritual_usetrigger_magician";
+        bool keeper=name=="memento_spawn_point_magician" && note=="spawn_location";
+        if(name=="ritual_zombie_spawner")
+            check(value("classname")=="actor_spawner_zm_zod_redkeeper_zombie","Unknown ritual actor");
         bool crate=value("scriptbundlename")=="p7_fxanim_zm_zod_crate_breakable_03_start_bundle";
         bool unlock=name=="unlock_quest_key" && note=="beast_melee_only";
         bool key=name=="quest_key_pickup" && value("model")=="p7_fxanim_zm_zod_summoning_key_mod";
@@ -81,17 +84,18 @@ vector<Vec> starts(string_view text,World& world) {
         bool candle=fx.starts_with("light/fx_light_candle_");
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
         if(!stair && !box && !hook && !kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
-           !pen && !table && !useTable && !burst && name!="initial_spawn_points")continue;
+           !keeper && !pen && !table && !useTable && !burst && name!="initial_spawn_points")continue;
         auto p=item.find("\"origin\" \"");
         Vec v{};
         check(p!=string_view::npos && sscanf(string(item.substr(p+10,96)).c_str(),"%f %f %f",
               &v[0],&v[1],&v[2])==3,"Missing spawn coordinates");
         for(float x:v) check(isfinite(x) && abs(x)<50000,"Invalid spawn coordinates");
         if(useTable)world.ritualTrigger=v;
-        else if(pen || table) {
+        else if(pen || table || keeper) {
             float yaw;
             check(sscanf(value("angles").c_str(),"%*f %f",&yaw)==1 && isfinite(yaw),"Invalid ritual orientation");
-            auto& dest=table?world.ritualTable:name=="memento_magician_drop_point"?world.penDrop:world.penTable;
+            auto& dest=keeper?world.keeperSpawns.emplace_back():table?world.ritualTable:
+                       name=="memento_magician_drop_point"?world.penDrop:world.penTable;
             dest={v,yaw*.01745329252f};
         } else if(stair) {
             auto& route=world.stairs[value("script_string")];
@@ -176,7 +180,7 @@ vector<Vec> starts(string_view text,World& world) {
         }
         check(found,"Missing gate model origin");
     }
-    check(world.penDrop.pos!=Vec{} && world.penTable.pos!=Vec{} && world.ritualTrigger!=Vec{} &&
+    check(world.keeperSpawns.size()==2 && world.penDrop.pos!=Vec{} && world.penTable.pos!=Vec{} && world.ritualTrigger!=Vec{} &&
           world.ritualTable.pos!=Vec{},"Missing magician entities");
     check(world.stairs.size()==5,"Missing mechanical stairs");
     for(auto& [_,route]:world.stairs)
@@ -1171,10 +1175,11 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region gargoyle(0xc79bc00,0xc79ce00),boxes(0x834f000,0x8450000),grill(0x5cc4900,0x5cca000);
     Region hookIcon(0x57d5300,0x57d64d8);
     Region pen(0x6c56000,0x6c59000);
+    Region keeper(0x5e43000,0x5e48000),red(0xf128000,0xf12c000),keeperClips(0xef9e000,0xefb9000);
     Region arms(0x5416700,0x5605000),orb(0xc602800,0xc604000),keyIdle(0x6e96d00,0x6e97200);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes,&grill,&pen}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power,&arms,&orb,&keyIdle,&gargoyle,&hookIcon,&boxes,&grill,&pen,&keeper,&red,&keeperClips}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -1245,6 +1250,35 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     placeRevive(world,revive,packages,imageCount);
     powerModels(world,power,packages,imageCount);
     beastModels(world,arms,orb,gargoyle,boxes,pen,packages,imageCount);
+    // The red Keeper shares the bare Keeper surface library. Its own
+    // XModel supplies the rig and the red material bindings.
+    auto& rig=world.keeperRig;
+    rig.names=world.bloodhound.names;
+    appendRig(rig,red,0xf128c1a,"c_zom_zod_keeper_red_fb",130);
+    rig.tracks=std::move(keeperClips.data);
+    check(rig.rig[70].name=="j_head" && keeper.view().substr(0x9f2).starts_with("c_zom_zod_keeper_fb_lod0"),
+          "Unknown Keeper revision");
+    auto& actor=world.keeper;
+    World tmp;
+    auto lod=decodeProp(tmp,keeper,0x5e439f2,packages,{},&actor.skin);
+    actor.vertices=std::move(tmp.vertices);actor.indices=std::move(tmp.indices);actor.counts=std::move(lod.counts);
+    constexpr const char* suffix[]={"black_metal","red_cloth","red_tattered_parts","black_arms","black_arms",
+        "black_back_ornament","black_back_ornament","black_chain_tassles","red_knife","black_mouth","black_head",
+        "black_back_ornament","black_back_ornament","black_back_ornament","red_knife","black_chain_tassles"};
+    check(actor.counts.size()==21,"Incomplete Keeper body");
+    Images skins;
+    for(unsigned i=0;i<imageCount;i++) {
+        auto& name=packages.imageName(i);
+        if(!name.starts_with("i_c_zom_zod_keeper_bare_"))continue;
+        auto [it,added]=skins.emplace(name,i);
+        if(!added && packages.imagePixels(i)>packages.imagePixels(it->second))it->second=i;
+    }
+    for(unsigned i=0;i<actor.counts.size();i++) {
+        auto slot=red.get<uint64_t>(0xf12b08d+8*i);
+        auto index=(slot-0x50000000000adad9ull)/16;
+        check(index<size(suffix) && (slot&15)==9,"Unknown Keeper surface");
+        actor.images.push_back(skins.at(string("i_c_zom_zod_keeper_bare_")+suffix[index]+"_c"));
+    }
     world.boxRig.tracks=std::move(boxes.data);
     world.grillRig.tracks=std::move(grill.data);
     world.keyRig.tracks=std::move(keyIdle.data);

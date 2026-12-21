@@ -162,7 +162,7 @@ ScriptStats resolve(const Registry& common,const Registry& local,const string& r
 // PC v1c opcode aliases used by the supported map exports. Decode locally,
 // never jump to bytecode addresses or install executable code.
 enum class Op {
-    Switch,EvalFieldVariableRef,
+    Switch,EvalFieldVariableRef,ShiftLeft,BitOr,BitNot,BitAnd,Dec,SuperNotEqual,SizeOf,ScriptThreadCall,
     Wait,DevblockBegin,IW_SingleEndon,IW_SingleWaitTill,IW_SetWaittillVariableFieldCached,
     ClearParams,JumpOnFalseExpr,JumpOnTrueExpr,Equal,
     CheckClearParams,PreScriptCall,GetZero,GetString,
@@ -457,6 +457,40 @@ Op decode(uint16_t op) {
     case 0x1489:case 0x170d:case 0x1d74:return Op::ScriptMethodCall;
     case 0xe62:case 0x1fdf:return Op::Plus;
     case 0x3b8:case 0x19c5:case 0x1ba5:return Op::IW_GetLevel;
+    case 0x20b:case 0x75c:case 0x797:return Op::EvalLocalVariableCached;
+    case 0xc03:case 0x158b:case 0x1dec:return Op::IW_GetLevel;
+    case 0x1ab:case 0xf03:case 0x171d:case 0x1a86:return Op::EvalLocalVariableRefCached;
+    case 0x55d:case 0x1980:return Op::SetVariableField;
+    case 0x39a:return Op::JumpOnFalse;
+    case 0x268:case 0x1dde:return Op::ShiftLeft;
+    case 0xa7f:return Op::BitOr;
+    case 0x1c22:return Op::Jump;
+    case 0x162b:return Op::BitNot;
+    case 0x75:return Op::BitAnd;
+    case 0xfa0:return Op::Switch;
+    case 0x576:case 0x1428:case 0x17b9:return Op::Return;
+    case 0x1bce:return Op::ScriptFunctionCall;
+    case 0x172a:return Op::Plus;
+    case 0x4b0:case 0x87b:return Op::IW_EvalLevelFieldVariable;
+    case 0x14d8:return Op::SuperNotEqual;
+    case 0x10c5:return Op::GetZero;
+    case 0x1234:return Op::IW_EvalLevelFieldVariableRef;
+    case 0x78:case 0x301:case 0x9b9:return Op::GetFloat;
+    case 0x6f6:case 0x895:case 0x114b:case 0x1447:return Op::Wait;
+    case 0x1517:return Op::Dec;
+    case 0x1c46:return Op::ScriptMethodThreadCall;
+    case 0x185:case 0x184a:return Op::EmptyArray;
+    case 0x1c87:return Op::FirstArrayKey;
+    case 0x1295:case 0x164a:case 0x175a:return Op::IsDefined;
+    case 0x63c:return Op::EvalArray;
+    case 0x44f:return Op::NextArrayKey;
+    case 0x8c0:return Op::GetResolveFunction;
+    case 0x10ba:return Op::CastFieldObject;
+    case 0xe3:return Op::EvalFieldVariableRef;
+    case 0x810:case 0x1fe0:return Op::JumpOnTrue;
+    case 0xaba:return Op::SizeOf;
+    case 0xf97:return Op::EvalArrayRef;
+    case 0x7fd:return Op::ScriptThreadCall;
     default:throw runtime_error("Unimplemented GSC opcode "+to_string(op));
     }
 }
@@ -493,10 +527,13 @@ struct Machine {
     static constexpr unsigned crane=0x661aecc,drop=0xc2c28545,keepers=0x984725d6;
     struct Entity {unsigned index;};
     static constexpr unsigned pickupSound=0x9708cb71,ritualReady=0xf8bb3971;
+    static constexpr unsigned portal=0x12370901,ritualIndex=0xb4c88128;
+    int portalBits=0;
     struct PlacementField {unsigned hash;};
     enum class Array {Entities,ByName};
     struct Function {unsigned symbol,space;};
-    using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function,float,PlacementField>;
+    using Group=vector<Entity>;
+    using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function,float,PlacementField,Group>;
     span<const string> districts;
     map<string,Entity> named;
     unsigned districtArray=0;
@@ -519,7 +556,7 @@ struct Machine {
             check(!stack.empty(),"Script stack underflow");
             auto value=std::move(stack.back());stack.pop_back();return value;
         };
-        enum class Ref {None,Local,Level,Self,Element,Placement};
+        enum class Ref {None,Local,Level,Self,Element,Placement,Callback,Append};
         Ref target=Ref::None;
         string key;
         if(resume) {
@@ -535,11 +572,21 @@ struct Machine {
             for(auto& value:locals)saved.locals.push_back(get<string>(value));
             out.waits.at(self).frames.push_back(std::move(saved));
         };
+        if(symbol==keepers && out.ambush.pc) {
+            // The spawner and character name are the only live locals at
+            // the found flag. Resume once and schedule each timed effect.
+            check(out.ambush.pc>=begin && out.ambush.pc<stop && !(out.ambush.pc&1) &&
+                  out.ambush.start>=0,"Invalid Keeper continuation");
+            pc=out.ambush.pc;out.ambush.pc=0;
+            locals.resize(10);locals[9]=out.ambush.district;locals[8]=Entity{2};
+            stack.emplace_back(0);
+        }
         const bool player=self=="@solo";
         const bool grapple=symbol==0x44f3945c;
         const bool boxes=symbol==setup || symbol==transformer || symbol==monitor;
         auto box=boxIndex==~0u?nullptr:&out.switches.at(boxIndex);
         size_t entities=boxes?out.switches.size():grapple?out.hookReady.size():districts.size();
+        if(symbol==keepers)entities=2;
         // The monitor retains just the trigger at its first damage wait.
         // The transformer also has a circuit number live at its flag wait.
         size_t param=0;
@@ -598,6 +645,10 @@ struct Machine {
                           delay>0 && delay<60,"Bad crane delay");
                     out.crane.pc=pc;out.crane.wake=out.crane.started+delay;
                     return;
+                }
+                if(symbol==keepers) {
+                    check(delay>0 && delay<=5 && stack.empty() && !frame,"Invalid Keeper wait");
+                    readyTime+=delay;break;
                 }
                 if(symbol==drop) {
                     check(delay==0 && stack.empty(),"Unsupported delayed memento");
@@ -668,6 +719,22 @@ struct Machine {
                 else stack.emplace_back(op==Op::Plus?a+b:a-b);
                 break;
             }
+            case Op::Dec:{
+                check(target==Ref::Local,"Unsupported decrement");
+                int& value=get<int>(locals.at(ref));
+                check(value>0,"Invalid ritual ordinal");
+                --value;target=Ref::None;break;
+            }
+            case Op::SuperNotEqual:{
+                auto rhs=get<int>(pop());auto lhs=pop();
+                stack.emplace_back(int(!holds_alternative<int>(lhs) || get<int>(lhs)!=rhs));break;
+            }
+            case Op::BitNot:stack.emplace_back(~get<int>(pop()));break;
+            case Op::BitAnd:case Op::BitOr:case Op::ShiftLeft:{
+                unsigned right=get<int>(pop()),left=get<int>(pop());
+                check(op!=Op::ShiftLeft || right<32,"Bad portal bit");
+                stack.emplace_back(int(op==Op::ShiftLeft?left<<right:op==Op::BitAnd?left&right:left|right));break;
+            }
             case Op::GetUndefined:stack.emplace_back(monostate{});break;
             case Op::Equal:case Op::NotEqual:{
                 auto rhs=get<string>(pop());
@@ -688,7 +755,11 @@ struct Machine {
                 aligned(4);
                 check(strings.contains(pc) && strings.at(pc)==u(pc),"Missing string relocation");
                 stack.emplace_back(pathAt(b,u(pc)));pc+=4;break;
-            case Op::EmptyArray:stack.emplace_back(Array::ByName);break;
+            case Op::EmptyArray:
+                if(symbol==keepers)stack.emplace_back(Group{});
+                else stack.emplace_back(Array::ByName);
+                break;
+            case Op::SizeOf:stack.emplace_back(int(get<Group>(pop()).size()));break;
             case Op::EvalLocalVariableCached:
                 stack.push_back(locals.at(field<uint8_t>(b,pc)));pc+=2;break;
             case Op::EvalLocalVariableRefCached:
@@ -706,14 +777,26 @@ struct Machine {
                     // No online challenge callbacks in the offline match.
                     pc+=4;stack.emplace_back(Array::ByName);break;
                 }
+                if(symbol==keepers && u(pc)==0xa80c1a9a) {
+                    if(fields.contains(u(pc)))stack.emplace_back(fields.at(u(pc)));
+                    else stack.emplace_back(monostate{});
+                    pc+=4;break;
+                }
                 check(districtArray && u(pc)==districtArray,"Unknown level array");
                 pc+=4;stack.emplace_back(Array::ByName);break;
             case Op::EvalArrayRef:
+                if(symbol==keepers && target==Ref::Local) {
+                    check(size_t(get<int>(pop()))==get<Group>(locals.at(ref)).size(),"Invalid Keeper list");
+                    target=Ref::Append;break;
+                }
                 check(target==Ref::Level && ref==districtArray,"Invalid array reference");
                 target=Ref::Element;key=get<string>(pop());break;
             case Op::SetVariableField:{
                 auto value=pop();
                 switch(target) {
+                case Ref::Append:get<Group>(locals.at(ref)).push_back(get<Entity>(value));break;
+                case Ref::Callback:
+                    check(get<Function>(value).symbol==0x411c908f,"Unknown Keeper death callback");break;
                 case Ref::Placement:
                     check(get<PlacementField>(value).hash==ref,"Invalid memento placement");
                     if(ref==0x722885f3)out.crane.positioned=true;
@@ -760,6 +843,10 @@ struct Machine {
                 check(!stack.empty() && holds_alternative<Entity>(stack.back()),"Invalid script object");break;
             case Op::EvalFieldVariableRef:
                 aligned(4);ref=u(pc);pc+=4;
+                if(symbol==keepers) {
+                    check(ref==0xd3578686 && get<Entity>(pop()).index>=3,"Invalid Keeper callback");
+                    target=Ref::Callback;break;
+                }
                 check(symbol==drop && get<Entity>(pop()).index==1,"Invalid memento");
                 target=Ref::Placement;break;
             case Op::EvalFieldVariable:
@@ -811,6 +898,7 @@ struct Machine {
                 endOn=get<string>(pop());level=false;break;
             case Op::ScriptMethodCall:
             case Op::ScriptMethodThreadCall:
+            case Op::ScriptThreadCall:
             case Op::ScriptFunctionCall:{
                 auto f=calls.at(site);
                 string receiver;
@@ -823,7 +911,8 @@ struct Machine {
                     check(receiver=="quest_key_pickup","Unknown quest receiver");
                 }
                 unsigned object=~0u;
-                if((boxes || symbol==drop) && !level && op!=Op::ScriptFunctionCall)object=get<Entity>(pop()).index;
+                if((boxes || symbol==drop || symbol==keepers) && !level &&
+                   (op==Op::ScriptMethodThreadCall || op==Op::ScriptMethodCall))object=get<Entity>(pop()).index;
                 else if(op==Op::ScriptMethodThreadCall && !level) {
                     check(!grapple,"Invalid grapple thread");
                     receiver=districts[get<Entity>(pop()).index];
@@ -927,6 +1016,38 @@ struct Machine {
                               "Unexpected crane release");
                         run(drop,depth+1,stack);
                     }
+                } else if(symbol==portal) {
+                    check(level && f.space==0x71e9cb84 && str(0)=="keeper_spawn_portals","Invalid portal field");
+                    if(f.symbol==0x7922262b)result=portalBits;
+                    else {
+                        check(f.symbol==0x74d6b22f,"Unknown portal method");
+                        portalBits=num(1);
+                    }
+                } else if(symbol==keepers && out.ambush.start>=0) {
+                    auto& a=out.ambush;
+                    bool local=f.space==0x1f61c67f;
+                    if(local && f.symbol==ritualIndex) {
+                        run(ritualIndex,depth+1,stack);result=returnValue;
+                    } else if(local && f.symbol==portal) {
+                        run(portal,depth+1,stack);
+                        if(portalBits) {a.open=readyTime;a.mask=portalBits;}
+                        else a.close=readyTime;
+                    } else if(f.space==0x14b42b8a && f.symbol==0x7faf4c39) {
+                        check(str(0)=="memento_spawn_point_magician","Bad Keeper query");
+                        result=Array::Entities;
+                    } else if(level && f.space==0xb8707f8e && f.symbol==0xbcf7d3ea) {
+                        check(get<Array>(stack.at(0))==Array::Entities,"Missing Keeper portals");
+                    } else if(f.space==0x52bfb19e && f.symbol==0xd974570f) {
+                        auto point=get<Entity>(stack.at(2)).index;
+                        check(get<Entity>(stack.at(0)).index==2 && str(1)=="memento_keeper_zombie" &&
+                              point<entities && a.spawns.size()<entities,"Invalid Keeper spawn");
+                        a.spawns.push_back({readyTime,point});result=Entity{3+point};
+                    } else if(local && f.symbol==0x2d0c5aa1) {
+                        check(object==3+get<Entity>(stack.at(0)).index,"Wrong Keeper portal");
+                    } else if(local && f.symbol==0x6e2770d8)result=int(holds_alternative<Group>(stack.at(0)));
+                    else if(local && f.symbol==0x7965975d) {
+                        check(get<Group>(stack.at(0)).size()==entities,"Incomplete Keeper group");
+                    } else throw runtime_error("Unknown Keeper spawn method");
                 } else if(symbol==drop || symbol==keepers) {
                     auto& c=out.crane;
                     if(f.space==0x1f61c67f && f.symbol==0x6ada35ba) {
@@ -949,6 +1070,8 @@ struct Machine {
                     else if(object==1 && f.space==0x1f61c67f && f.symbol==0x310ccafa)c.usable=true;
                     else if(f.space==0x1f61c67f && f.symbol==keepers && symbol==drop)run(keepers,depth+1,stack);
                     else if(level && symbol==keepers && f.space==0xad23e503 && f.symbol==0x1ab5ebec) {
+                        check(locals.size()==10 && get<Entity>(locals[8]).index==2,"Bad ritual spawner");
+                        out.ambush.pc=pc;out.ambush.district=get<string>(locals[9]);
                         c.found=str(0);return;
                     } else throw runtime_error("Unknown memento method");
                 } else if(quest) {
@@ -1142,10 +1265,15 @@ bool MapProgram::advanceCrane(float time) {
     return true;
 }
 
-void MapProgram::takePen() {
+void MapProgram::takePen(float time) {
     check(crane.visible && crane.usable && crane.item=="memento_magician","No memento to collect");
     Machine(*craftCode,*this,serverFields).run(Machine::pickupSound,0,{crane.item},"@solo");
     check(crane.pickupSound=="zmb_zod_memento_pickup","Unexpected memento pickup");
+    check(ambush.pc && isfinite(time) && time>=0,"Missing Keeper wait");
+    ambush.start=time;
+    Machine(*questCode,*this,serverFields).run(Machine::keepers,0,{ambush.district});
+    check(ambush.open>=0 && ambush.mask==8 && ambush.spawns.size()==2 &&
+          ambush.close>ambush.spawns.back().time,"Invalid ambush schedule");
     crane.usable=crane.visible=false;
     crane.glow=0;
 }
