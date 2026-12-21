@@ -14,7 +14,8 @@ public:
     ~Scene();
     unsigned draw(const Camera& camera,int width,int height,bool textured=true,
                   const std::function<void(float,float)>& actors={},std::span<const Vec> pickupLights={},
-                  bool crateBroken=false,bool restart=false,bool reviveOn=false,const Vec* ritual=nullptr);
+                  bool crateBroken=false,bool restart=false,bool reviveOn=false,const Vec* ritual=nullptr,
+                  float grateOffset=0);
     size_t textures() const;
 };
 }

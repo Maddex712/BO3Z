@@ -305,6 +305,11 @@ int main(int argc,char** argv) try {
                        script.shockBox(i,3,weapon,1) || box.activated!=2 || w.program.switches[i].light)
                         throw runtime_error("Transformer script state mismatch");
                 }
+                auto& grate=script.grate;
+                if(grate.signal!="power_on23" || grate.pc || grate.started!=2 || grate.duration!=1 ||
+                   grate.offset(1)!=0 || grate.offset(2.5f)!=-32 || grate.offset(4)!=-64 ||
+                   w.program.grate.offset(4)!=0 || !w.canalTransform)
+                    throw runtime_error("Incorrect Canals grate motion");
                 auto& c=script.crane;
                 if(c.signal!="power_on20" || c.state!=1 || c.started!=2 || c.wake!=11.5f ||
                    script.advanceCrane(11.49f) || c.visible || !script.advanceCrane(11.5f) ||
@@ -423,7 +428,17 @@ int main(int argc,char** argv) try {
                 poses+=clip->frames.size();
             }
             t7::Walker player(w);
+            {
+                auto ray=[&](float z){return player.trace({1440,-3490,z},{1,0,0},50);};
+                if(abs(ray(132)-16)>.01f)throw runtime_error("Canals grate starts open");
+                player.moveGrate(-16);
+                if(abs(ray(121)-16)>.01f || ray(144)<25)throw runtime_error("Grate collision lost during travel");
+                player.moveGrate(-64);
+                if(ray(132)<25)throw runtime_error("Invisible clip remains in Canals");
+            }
             t7::Solo game(player,w,assets);
+            if(abs(player.trace({1440,-3490,132},{1,0,0},50)-16)>.01f)
+                throw runtime_error("Canals grate failed to reset");
             for(int tick=0;tick<180;++tick) {
                 t7::Input input;
                 input.fire=tick==1;

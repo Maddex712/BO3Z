@@ -619,7 +619,8 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             r.draw(r.bodies[e.id%2],0);
             r.draw(r.heads[(e.id/2)%2],1);
         }
-    },lights,s.crateBroken,!s.district && s.elapsed<.15f,s.revivePowered(),lit?&s.map.ritualAnchor.pos:nullptr);
+    },lights,s.crateBroken,!s.district && s.elapsed<.15f,s.revivePowered(),
+       lit?&s.map.ritualAnchor.pos:nullptr,s.scripts.grate.offset(s.elapsed));
     glClear(GL_DEPTH_BUFFER_BIT);
     if(s.recovery>0) {
         glBindVertexArray(0);glDisable(GL_DEPTH_TEST);glUseProgram(0);

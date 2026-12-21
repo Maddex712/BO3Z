@@ -183,6 +183,7 @@ void Solo::startArea() {
     auto zone=names[district];
     search.queue.clear();search.cells.clear();retry=0;
     scripts=map.program;
+    player.moveGrate(0);
     flags.clear();activeZones={zone};
     player.stairs(assets.stairFloor,flags);
     for(auto& name:scripts.initial)activeZones.insert(name);
@@ -801,6 +802,7 @@ void Solo::tick(Input input) {
     elapsed+=dt;
     updateAmbush(beforeTick);
     updateRitual(beforeTick);
+    player.moveGrate(scripts.grate.offset(elapsed));
     if(scripts.crane.state) {
         float start=scripts.crane.started;
         for(auto clip:{&assets.crane,&assets.cargo})for(auto [t,cue]:clip->events) {

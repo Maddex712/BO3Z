@@ -249,6 +249,7 @@ struct Scene::Impl {
     vector<Draw> draws;
     bool broken=false;
     vector<Transform> transforms;
+    unsigned canalTransform=0;
     vector<const Draw*> vicinity;
     Vec visibleCenter{1e6f,1e6f,1e6f};
     void collect(Vec eye) {
@@ -338,7 +339,8 @@ struct Scene::Impl {
             auto pos=row<0?center:lights[row].pos;
             vector<const Draw*> casters;
             for(auto& d:draws) {
-                if(d.overlay || d.lamp || d.cutout || (d.keyCrate && broken))continue;
+                if(d.overlay || d.lamp || d.cutout || (d.keyCrate && broken) ||
+                   (canalTransform && d.transform==canalTransform))continue;
                 float r=row<0?1500:lights[row].radius+4;
                 if(abs(d.center[0]-pos[0])>r+d.extent[0] || abs(d.center[1]-pos[1])>r+d.extent[1] ||
                    abs(d.center[2]-pos[2])>r+d.extent[2])continue;
@@ -427,6 +429,7 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
     glGenTextures(1,&r.color);
     glGenTextures(1,&r.depth);
     r.transforms=w.transforms;
+    r.canalTransform=w.canalTransform;
     glGenVertexArrays(1,&r.vao);
     glBindVertexArray(r.vao);
     glGenBuffers(2,r.buffers);
@@ -480,7 +483,8 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
                    (model.find("lamppost")!=string::npos || model.find("light_hanging")!=string::npos ||
                     model.find("light_sconce")!=string::npos || model.find("light_lamp_vintage")!=string::npos);
         bool bulb=on && (glass || model.find("light_bulb")!=string::npos || m.name.ends_with("_bulb"));
-        bool cutout=model.find("foliage")!=string::npos || model.find("grass_")!=string::npos;
+        bool cutout=model.find("foliage")!=string::npos || model.find("grass_")!=string::npos ||
+                    m.name=="t7_metal_grating_01";
         Draw d{{},{},s.first,s.count,tex,m.overlay,s.transform,bulb,m.tint,cutout,m.secondary,layer};
         d.keyCrate=w.keyCrate.contains(s.transform);
         d.reviveSign=m.name=="mtl_p7_zm_vending_revive_sign";
@@ -516,7 +520,7 @@ size_t Scene::textures() const {return impl->images.size();}
 
 unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
                      const function<void(float,float)>& actors,span<const Vec> pickupLights,bool crateBroken,bool restart,
-                     bool reviveOn,const Vec* ritual) {
+                     bool reviveOn,const Vec* ritual,float grateOffset) {
     auto& r=*impl;
     if(restart)r.visibleCenter={1e6f,1e6f,1e6f};
     if(r.broken!=crateBroken || r.reviveOn!=reviveOn || (restart && r.center!=r.start)) {
@@ -586,6 +590,7 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
         if((!textured && d.overlay) || (r.broken && d.keyCrate))continue;
         Vec v;
         for(int i=0;i<3;i++) v[i]=d.center[i]-c.eye[i];
+        if(r.canalTransform && d.transform==r.canalTransform)v[2]+=grateOffset;
         bool visible=true;
         for(auto& p:planes) {
             if(dot(v,p)+dot(d.extent,{abs(p[0]),abs(p[1]),abs(p[2])})<0) {visible=false;break;}
@@ -619,7 +624,9 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
             const auto& t=r.transforms.at(transform);
             Vec axes[]={t.x,t.y,t.z};
             glUniformMatrix3fv(basis,1,GL_FALSE,axes[0].data());
-            glUniform3fv(origin,1,t.origin.data());
+            Vec pos=t.origin;
+            if(r.canalTransform && transform==r.canalTransform)pos[2]+=grateOffset;
+            glUniform3fv(origin,1,pos.data());
         }
         int current=textured && d.texture?(d.overlay?2:(d.cutout?3:d.layer)):0;
         if(last!=current) {

@@ -125,6 +125,8 @@ struct Walker::Impl {
     vector<bool> solidFace;
     vector<Contact> local;
     Vec pos{},spawn{},anchor{};
+    float grateOffset=0;
+    size_t grateFirst=0,grateEnd=0;
     float vz=0,remainder=0;
     bool grounded=false,cache=false,broken=false;
     Vec vertex(unsigned i,unsigned transform) const {
@@ -132,12 +134,19 @@ struct Walker::Impl {
         if(!transform) return p;
         const auto& m=w.transforms[transform];
         Vec r=m.origin;
+        if(transform==w.canalTransform)r[2]+=grateOffset;
         for(int j=0;j<3;j++) r[j]+=m.x[j]*p[0]+m.y[j]*p[1]+m.z[j]*p[2];
         return r;
     }
     Triangle triangle(Ref ref) const {
         auto [i,t]=ref;
-        if(t==~0u) return brushFaces[i];
+        if(t==~0u) {
+            auto tri=brushFaces[i];
+            if(i>=grateFirst && i<grateEnd) {
+                tri.a[2]+=grateOffset;tri.b[2]+=grateOffset;tri.c[2]+=grateOffset;
+            }
+            return tri;
+        }
         if(t==~1u) return stairFaces[i];
         return {vertex(i,t),vertex(i+1,t),vertex(i+2,t)};
     }
@@ -168,7 +177,9 @@ struct Walker::Impl {
             brushFaces.push_back({a,b,c});
             insert({unsigned(brushFaces.size()-1),~0u});
         };
-        for(auto& brush:w.brushes) {
+        for(size_t index=0;index<w.brushes.size();index++) {
+            auto& brush=w.brushes[index];
+            if(index==w.canalBrush)grateFirst=brushFaces.size();
             solidBrush=brush.solid;
             auto& r=brush.rim;
             auto top=[&](Vec v){v[2]=brush.hi[2];return v;};
@@ -179,6 +190,7 @@ struct Walker::Impl {
                     face(r[0],a,b);face(top(r[0]),top(a),top(b));
                 }
             }
+            if(index==w.canalBrush)grateEnd=brushFaces.size();
         }
     }
     float trace(Vec start,Vec d,float range,bool shot=false) const {
@@ -312,6 +324,12 @@ struct Walker::Impl {
 };
 Walker::Walker(const World& w):impl(make_unique<Impl>(w)){reset(w.spawns.at(0));}
 Walker::~Walker()=default;
+void Walker::moveGrate(float offset) {
+    if(impl->grateOffset==offset)return;
+    // The brush only travels vertically. Its indexed XY cells stay valid.
+    impl->grateOffset=offset;
+    impl->cache=false;
+}
 void Walker::breakCrate(bool broken) {
     impl->broken=broken;impl->cache=false;
 }

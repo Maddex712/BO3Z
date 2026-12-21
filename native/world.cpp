@@ -89,13 +89,16 @@ vector<Vec> starts(string_view text,World& world) {
         bool fire=fx.starts_with("light/fx_light_barrel_fire_");
         if(!stair && !box && !hook && !kiosk && !crate && !unlock && !key && !revive && !omni && !candle && !fire && !entry && !barrier && !gate && !volume &&
            !keeper && !pen && !table && !useTable && !burst && !defense && !center && !anchor &&
-           !circle && name!="initial_spawn_points")continue;
+           !circle && name!="initial_spawn_points" && name!="quest_personal_item_canal_door")continue;
         auto p=item.find("\"origin\" \"");
         Vec v{};
         check(p!=string_view::npos && sscanf(string(item.substr(p+10,96)).c_str(),"%f %f %f",
               &v[0],&v[1],&v[2])==3,"Missing spawn coordinates");
         for(float x:v) check(isfinite(x) && abs(x)<50000,"Invalid spawn coordinates");
-        if(useTable)world.ritualTrigger=v;
+        if(name=="quest_personal_item_canal_door") {
+            check(world.canalOrigin==Vec{} && value("model")=="*130","Unknown Canals grate");
+            world.canalOrigin=v;
+        } else if(useTable)world.ritualTrigger=v;
         else if(center)world.defenseCenter=v;
         else if(pen || table || keeper || defense || anchor || circle) {
             float yaw;
@@ -1296,6 +1299,8 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
         index=id++;
     }
     world.indices.reserve(indices);
+    vector<Surface> grate;
+    vector<unsigned> grateIndices;
     unsigned cursor=0;
     for(unsigned i=0;i<total;i++) {
         size_t p=surfaces+96*i;
@@ -1303,6 +1308,8 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
         unsigned base=u(12)/12,first=u(44),count=3*mesh.get<uint16_t>(p+42);
         check(base<vertices && base*12==u(12) && base*20==u(28) && first==cursor &&
               count && count<=indices-first,"Invalid world draw range");
+        // Brush *130 is the two movable surfaces after the shadow caster.
+        bool canal=i==fixed+49 || i==fixed+50;
         Vec lo{1e6f,1e6f,1e6f},hi{-1e6f,-1e6f,-1e6f};
         for(unsigned j=0;j<count;j++) {
             unsigned k=base+mesh.get<uint16_t>(elements+2*cursor++);
@@ -1313,9 +1320,17 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
                 hi[axis]=max(hi[axis],point[axis]);
             }
             if(i<fixed) world.indices.push_back(k);
+            else if(canal)grateIndices.push_back(k);
         }
         check(lo==mesh.get<Vec>(p+48) && hi==mesh.get<Vec>(p+60),"Surface bounds disagree with vertices");
-        if(i<fixed) world.surfaces.push_back({lo,hi,first,count,ids.at(mesh.get<uint64_t>(p+72))});
+        auto material=ids.at(mesh.get<uint64_t>(p+72));
+        if(i<fixed)world.surfaces.push_back({lo,hi,first,count,material});
+        else if(canal) {
+            check(world.materials[material].name==(grate.empty()?"t7_metal_trim_worn_iron_black_wet":"t7_metal_grating_01"),
+                  "Unexpected Canals grate material");
+            for(int j=0;j<3;j++){lo[j]+=world.canalOrigin[j];hi[j]+=world.canalOrigin[j];}
+            grate.push_back({lo,hi,unsigned(grateIndices.size()-count),count,material});
+        }
         ++world.checkedSurfaces;
     }
     check(cursor==indices,"Incomplete world triangle stream");
@@ -1324,6 +1339,22 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     mesh.data.clear();
     mesh.data.shrink_to_fit();
     placeProps(world,dir,models,metadata,placements,packages,imageCount,aliases);
+    check(world.canalOrigin!=Vec{} && grate.size()==2 && grateIndices.size()==108,"Missing Canals grate");
+    // The same iron trim is also serialized in the prop material table
+    // with an explicit edge mask. Keep the brush's own tint and UVs.
+    auto& iron=world.materials.at(grate.front().material);
+    if(iron.mask<0)for(auto& m:world.materials)if(m.name==iron.name && m.mask>=0) {
+        iron.mask=m.mask;
+        break;
+    }
+    world.canalTransform=unsigned(world.transforms.size());
+    world.transforms.push_back({world.canalOrigin,{1,0,0},{0,1,0},{0,0,1}});
+    for(auto s:grate) {
+        s.first+=unsigned(world.indices.size());
+        s.transform=world.canalTransform;
+        world.surfaces.push_back(s);
+    }
+    world.indices.insert(world.indices.end(),grateIndices.begin(),grateIndices.end());
     placeRevive(world,revive,packages,imageCount);
     powerModels(world,power,packages,imageCount);
     beastModels(world,arms,orb,gargoyle,boxes,pen,ritual,circle,packages,imageCount);
@@ -1376,6 +1407,14 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     world.keyRig.tracks=std::move(keyIdle.data);
     world.beastRig[0].tracks=std::move(arms.data);
     loadBrushes(world,clip);
+    // The collision volume surrounds the entire grate, including its frame.
+    auto p=world.canalOrigin;
+    for(auto& b:world.brushes)if(b.lo==Vec{p[0]-3,p[1]-24,p[2]-20} &&
+                                  b.hi==Vec{p[0]+5,p[1]+24,p[2]+20}) {
+        check(world.canalBrush==~0u,"Duplicate grate clip");
+        world.canalBrush=unsigned(&b-world.brushes.data());
+    }
+    check(world.canalBrush!=~0u,"Missing Canals grate clip");
     return world;
 }
 }

@@ -162,7 +162,7 @@ ScriptStats resolve(const Registry& common,const Registry& local,const string& r
 // PC v1c opcode aliases used by the supported map exports. Decode locally,
 // never jump to bytecode addresses or install executable code.
 enum class Op {
-    Divide,Multiply,LessThan,SuperEqual,Inc,ClassFunctionCall,GetTime,
+    Divide,Multiply,LessThan,SuperEqual,Inc,ClassFunctionCall,GetTime,VectorConstant,VectorScale,
     Switch,EvalFieldVariableRef,ShiftLeft,BitOr,BitNot,BitAnd,Dec,SuperNotEqual,SizeOf,ScriptThreadCall,
     Wait,DevblockBegin,IW_SingleEndon,IW_SingleWaitTill,IW_SetWaittillVariableFieldCached,
     ClearParams,JumpOnFalseExpr,JumpOnTrueExpr,Equal,
@@ -492,6 +492,17 @@ Op decode(uint16_t op) {
     case 0xaba:return Op::SizeOf;
     case 0xf97:return Op::EvalArrayRef;
     case 0x7fd:return Op::ScriptThreadCall;
+    // Canals item grate
+    case 0x1b81:return Op::ScriptMethodCall;
+    case 0x912:return Op::IsDefined;
+    case 0x1af6:return Op::NextArrayKey;
+    case 0x5fc:return Op::EvalFieldVariable;
+    case 0x1d65:return Op::GetFloat;
+    case 0x17f:return Op::VectorConstant;
+    case 0x4d2:return Op::VectorScale;
+    case 0x7d4:return Op::Minus;
+    case 0xe07:return Op::EvalLocalVariableRefCached;
+    case 0x14b:return Op::Jump;
     // Magician quest callbacks and defend-area threads
     case 0x336:case 0x80c:case 0x958:case 0x1b6b:return Op::SafeCreateLocalVariables;
     case 0x5e6:case 0xbd0:case 0x1dab:return Op::DevblockBegin;
@@ -587,7 +598,7 @@ struct Machine {
             p+=8+4*n;
         }
     }
-    static constexpr unsigned crane=0x661aecc,drop=0xc2c28545,keepers=0x984725d6;
+    static constexpr unsigned crane=0x661aecc,drop=0xc2c28545,keepers=0x984725d6,canal=0xacc8367d;
     static constexpr unsigned beginRite=0x79c39bdd,success=0x96a27419,failure=0xa9f5d007;
     static constexpr unsigned defend=0x76c664d9,wave=0xdab6014d,duration=0xd9a5609b;
     struct Entity {unsigned index;};
@@ -598,7 +609,10 @@ struct Machine {
     enum class Array {Entities,ByName,Settings,Areas,Order,Spawner};
     struct Function {unsigned symbol,space;};
     using Group=vector<Entity>;
-    using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function,float,PlacementField,Group>;
+    // The grate script only uses vertical vectors. Keep its target relative
+    // to the brush origin so rendering and collision use the map placement.
+    struct Vertical {float z;};
+    using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function,float,PlacementField,Group,Vertical>;
     span<const string> districts;
     map<string,Entity> named;
     unsigned districtArray=0;
@@ -667,7 +681,13 @@ struct Machine {
         auto box=boxIndex==~0u?nullptr:&out.switches.at(boxIndex);
         size_t entities=boxes?out.switches.size():grapple?out.hookReady.size():districts.size();
         if(symbol==keepers)entities=2;
-        if(symbol==defend || symbol==roundInterval)entities=1;
+        if(symbol==defend || symbol==roundInterval || symbol==canal)entities=1;
+        if(symbol==canal && out.grate.pc) {
+            check(out.grate.pc>begin && out.grate.pc<stop && !(out.grate.pc&1),"Invalid grate continuation");
+            pc=out.grate.pc;out.grate.pc=0;
+            locals.resize(5);locals[4]=Array::Entities;
+            stack.emplace_back(0);
+        }
         // The monitor retains just the trigger at its first damage wait.
         // The transformer also has a circuit number live at its flag wait.
         size_t param=0;
@@ -814,9 +834,19 @@ struct Machine {
                 else if(u(pc)==0x39f3c137)stack.emplace_back(out.mana);
                 else throw runtime_error("Unsupported player read");
                 pc+=4;break;
+            case Op::VectorConstant:
+                check(symbol==canal && field<uint8_t>(b,pc)==2,"Unsupported vector constant");
+                stack.emplace_back(Vertical{1});pc+=2;break;
+            case Op::VectorScale:{
+                auto axis=get<Vertical>(pop());
+                stack.emplace_back(Vertical{axis.z*number(pop())});break;
+            }
             case Op::Divide:case Op::Multiply:case Op::LessThan:
             case Op::Minus:case Op::Plus:case Op::GreaterThan:case Op::LessThanOrEqualTo:{
                 auto rhs=pop(),lhs=pop();
+                if(op==Op::Minus && holds_alternative<Vertical>(lhs)) {
+                    stack.emplace_back(Vertical{get<Vertical>(lhs).z-get<Vertical>(rhs).z});break;
+                }
                 if(op==Op::Plus && holds_alternative<string>(lhs)) {
                     stack.emplace_back(get<string>(lhs)+(holds_alternative<string>(rhs)?
                                        get<string>(rhs):to_string(get<int>(rhs))));break;
@@ -1028,6 +1058,10 @@ struct Machine {
                 target=Ref::Placement;break;
             case Op::EvalFieldVariable:
                 aligned(4);
+                if(symbol==canal) {
+                    check(get<Entity>(pop()).index==0 && u(pc)==0x722885f3,"Invalid grate origin");
+                    stack.emplace_back(Vertical{0});pc+=4;break;
+                }
                 if(defense || rite) {
                     auto id=get<Entity>(pop()).index;
                     if(symbol==defend && id==0 && u(pc)==0x84f1bc44) {
@@ -1105,7 +1139,7 @@ struct Machine {
                     check(receiver=="quest_key_pickup","Unknown quest receiver");
                 }
                 unsigned object=~0u;
-                if((defense || rite || boxes || symbol==drop || symbol==keepers) && !level &&
+                if((defense || rite || boxes || symbol==drop || symbol==keepers || symbol==canal) && !level &&
                    (op==Op::ScriptMethodThreadCall || op==Op::ScriptMethodCall))object=get<Entity>(pop()).index;
                 else if(op==Op::ScriptMethodThreadCall && !level) {
                     check(!grapple,"Invalid grapple thread");
@@ -1252,6 +1286,21 @@ struct Machine {
                     else if(f.space==0x71e9cb84 && str(0)=="ritual_state_magician")out.crane.ritualState=num(1);
                     else if(f.space==0x71e9cb84 && str(0)=="quest_state_magician")out.crane.questState=num(1);
                     else throw runtime_error("Unknown ritual field");
+                } else if(symbol==canal) {
+                    auto& g=out.grate;
+                    if(f.space==0x1f61c67f && f.symbol==0x99201f25) {
+                        check(str(0)=="quest_personal_item_canal_door" && str(1)=="targetname","Unknown grate query");
+                        result=Array::Entities;
+                    } else if(level && f.space==0xad23e503 && f.symbol==0x1ab5ebec) {
+                        check(g.signal.empty() && locals.size()==5 && get<Array>(locals[4])==Array::Entities,
+                              "Invalid grate wait");
+                        g.signal=str(0);g.pc=pc;return;
+                    } else {
+                        check(object==0 && f.space==0x1f61c67f && f.symbol==0xa96a2721,"Unknown grate movement");
+                        g.distance=get<Vertical>(stack.at(0)).z;
+                        g.duration=number(stack.at(1));
+                        check(g.distance<0 && g.distance>=-128 && g.duration>0 && g.duration<=5,"Bad grate movement");
+                    }
                 } else if(symbol==crane) {
                     auto& c=out.crane;
                     if(level && f.space==0xad23e503 && f.symbol==0x1ab5ebec) {
@@ -1484,6 +1533,9 @@ MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t ho
     out.defenseCode=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod_defend_areas.gsc").bytecode));
     Machine quest(*out.questCode,out,out.serverFields);
     quest.run(0x8ac925ef,0,{},"@key");
+    quest.run(Machine::canal);
+    check(out.grate.pc && count_if(out.switches.begin(),out.switches.end(),
+          [&](auto& box){return box.signal==out.grate.signal;})==1,"Missing Canals circuit");
     quest.run(Machine::crane);
     check(out.crane.pc && count_if(out.switches.begin(),out.switches.end(),
           [&](auto& box){return box.signal==out.crane.signal;})==1,"Missing crane circuit");
@@ -1492,6 +1544,9 @@ MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts,size_t ho
     return out;
 }
 
+float MapProgram::Grate::offset(float time) const {
+    return started<0 || duration<=0?0:distance*clamp((time-started)/duration,0.f,1.f);
+}
 bool MapProgram::shockBox(size_t index,float time,string weapon,int damage) {
     auto& box=switches.at(index);
     if(box.interact!=2 || !isfinite(time) || time<box.ready)return false;
@@ -1506,6 +1561,11 @@ bool MapProgram::shockBox(size_t index,float time,string weapon,int damage) {
           box.startSound=="zmb_bm_interaction_machine_start" && box.loopSound=="zmb_bm_interaction_machine_loop" &&
           box.animation=="p7_fxanim_zm_zod_power_box_bundle","Invalid powered transformer state");
     box.activated=time;
+    if(box.signal==grate.signal) {
+        grate.started=time;
+        Machine(*questCode,*this,serverFields).run(Machine::canal);
+        check(!grate.pc && grate.duration>0,"Canals grate did not start");
+    }
     if(box.signal==crane.signal) {
         crane.started=time;
         Frame next{Machine::crane,crane.pc,{}};

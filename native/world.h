@@ -58,6 +58,8 @@ struct Light {Vec pos,color;float radius;};
 struct Gate {std::string flag,target; Vec pos; int cost; float yaw=0;};
 struct World {
     MapProgram program;
+    Vec canalOrigin{};
+    unsigned canalTransform=0,canalBrush=~0u;
     std::vector<std::string> districts;
     std::vector<ZonePoint> volumes,spawnLocations;
     std::vector<Gate> gates;

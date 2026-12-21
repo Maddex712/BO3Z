@@ -18,6 +18,7 @@ public:
     void pull(Vec feet,bool landed);
     void reset(Vec spawn);
     void breakCrate(bool broken);
+    void moveGrate(float offset);
     void stairs(const std::vector<Vec>& openPose,const std::set<std::string>& flags);
     void move(float seconds,float vx,float vy,bool jump=false);
 };

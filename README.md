@@ -54,6 +54,8 @@ Click or press **Enter** to start. The desktop viewer also accepts a prepared `B
 
 **Magician’s ritual** — Bring the Summoning Key and place the Fountain Pen on the table. Press **X** or **E** again to begin. Stay in the room for 20 seconds and keep moving to avoid the Keepers. If you leave, return before the countdown expires or restart at the table. Wait for the key to return, then face the table and press **X** or **E** to collect the Gateworm.
 
+**Canals** — In Beast Mode, look for the yellow power box at the end of the narrow walkway below street level. Shock it to lower the grate in front of the detective’s crate. The badge inside isn’t collectible yet.
+
 **Practice** — Before starting, choose Junction, Canals, Waterfront, Footlight or Subway to play with gates open. Choose Starting Alley for normal gate prices.
 
 ## Controls

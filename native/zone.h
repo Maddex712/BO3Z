@@ -82,6 +82,12 @@ struct MapProgram {
         int state=0,glow=0;
         bool positioned=false,oriented=false,visible=false,usable=false;
     } crane;
+    struct Grate {
+        std::string signal;
+        size_t pc=0;
+        float started=-1,duration=0,distance=0;
+        float offset(float time) const;
+    } grate;
     struct Ambush {
         size_t pc=0;
         std::string district;
