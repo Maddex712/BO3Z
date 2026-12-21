@@ -3,7 +3,9 @@
 #include <map>
 namespace t7 {
 enum class Cue { shot,empty,load,hit,kill,hurt,swing,round,death,growl,buy,burstShot,burstLoad,
-                 latch,shellsOut,shellsIn,close,magOut,slideBack,slideForward,reviveOpen,reviveClose,count };
+                 latch,shellsOut,shellsIn,close,magOut,slideBack,slideForward,reviveOpen,reviveClose,
+                 grab,drop,doubleOff,instaKill,maxAmmo,nuke,count };
+static_assert(int(Cue::count)<=32,"Android sound events must fit in one jint");
 struct Clip {
     float fps{};
     std::vector<Pose> frames;

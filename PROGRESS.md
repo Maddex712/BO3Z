@@ -1,5 +1,14 @@
 # Progress log
 
+## 2026-12-20 • Four collectible power-ups, round tallies and lighting
+
+**The desktop solo run earned its first drop in round three.** The player started with 500 points, reached 2,600 through 21 kills, paused, resumed and walked over the drop. Separate runs collected Nuke and Insta-Kill. The two-gate Canals route still passed using points from combat.
+
+- Startup now executes 2,039 instructions. The interpreter runs the shared power-up variable declarations in `zm_patch.ff` and the four registration exports in `zm_zod_patch.ff`. These supply model names, callback identifiers, the 2,000-point increment, the four-drop round cap and 30-second effect durations. The shared startup stops before FX setup. Native code handles the score threshold, randomized bag, collection and effects. The original score monitor and full effect handlers still need to run.
+- The four rotating meshes and their occlusion textures come from the map. The gold material and green lighting use approximate shaders. The round HUD now stacks the individual tally strokes through round five. Tests check both reserve pools for Max Ammo, overlapping timers, doubled melee and Nuke points, Insta-Kill against a high-health target, expiry, pause and reset.
+- The renderer uses 1,364 scene textures. A model-level fallback now finds the Beast basin atlas across multiple parts. Other variants include the weathered teak spelling in the image directory, baskets, a broom and scissor gates. The loader finds 45 neon and 23 other emissive material bindings. Triangle instances with a color, mask or occlusion map rose from 31,566,823 to 31,860,983 of 36,327,555. Those counts include inferred variants. Some buildings and props remain untextured.
+- The PC Android emulator loaded 27 sound clips, fired, reloaded to 8/31 and paused. The desktop run also tested walking, jumping, the RK5, Quick Revive, gate purchases, five district starts and restart. Both APK signatures verified. These runs do not measure physical Thor performance. Older prepared folders need the matching `zm_patch.ff` from the same installation.
+
 ## 2026-12-20 • District script continuations, Quick Revive and earned gate purchases
 
 **One continuous PC test now earns both entry fees.** It starts with 500 points, reaches round 3 with 14 kills and 1,780 points, pays 750 at Junction and 1,000 at Canals and crosses the second gate with 30 points. A separate attempt with 500 still fails at the first gate.

@@ -215,6 +215,7 @@ void namedImage(Material& m,const Images& images) {
         string prefix="t7_brick_worn_heavy_grout_"+string(color);
         if(name.starts_with(prefix))name="t7_brick_worn_"+string(color)+"_heavy_grout"+name.substr(prefix.size());
     }
+    if(name.starts_with("t7_wood_planks_weathered_teak"))name="t7_wood_planks_weatherd_teak";
     if(name.starts_with("t7_decal_signage_neon_tube_straight_"))
         name="t7_decal_signage_neon_tube_straight_01";
     for(int i=0;i<5;i++) {
@@ -513,9 +514,23 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
     }
     Material m;
     m.name=name.substr(0,name.rfind("_lod"));
-    if(parts==1) for(auto prefix:{"i_mtl_","i_"}) {
+    // A model can use a single atlas across multiple mesh parts. Keep
+    // explicit part bindings ahead of these model-level fallbacks.
+    for(auto prefix:{"i_mtl_","i_mlt_","i_"}) {
         auto it=images.find(prefix+m.name+"_c");
-        if(it!=images.end()) {m.image=it->second;m.match=Match::name;break;}
+        if(it!=images.end()) {
+            m.image=it->second;m.match=parts==1?Match::name:Match::variant;break;
+        }
+    }
+    if(m.image<0) {
+        string base;
+        if(m.name.starts_with("p7_gate_metal_scissor_01_"))base="p7_gate_metal_scissor_01_tile01";
+        if(m.name=="p7_basket_wood_round_tall_01")base=m.name+"_wood_01";
+        if(m.name=="p7_sweep_broom_rustic")base="p7_sweep";
+        if(!base.empty()) {
+            auto it=images.find("i_mtl_"+base+"_c");
+            if(it!=images.end()){m.image=it->second;m.match=Match::variant;}
+        }
     }
     w.materials.push_back(std::move(m));
     w.vertices.insert(w.vertices.end(),points.begin(),points.end());
@@ -646,13 +661,6 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
     // Only propagate a direct name match to the same shared slot when
     // all direct candidates agree. A variant guess must never propagate.
     map<uint64_t,int> shared;
-    for(auto& m:w.materials) {
-        if(m.image<0 || m.name.find("signage_neon")==string::npos || m.name.ends_with("_off"))continue;
-        auto name=packages.imageName(m.image);
-        if(!name.ends_with("_c"))continue;
-        auto it=images.find(name.substr(0,name.size()-2)+"_e");
-        if(it!=images.end())m.emission=it->second;
-    }
     for(size_t i=0;i<aliases.size();i++) {
         auto& m=w.materials[i];
         if(!aliases[i] || m.match!=Match::name) continue;
@@ -666,6 +674,22 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
             m.image=found->second;
             m.match=Match::variant;
         }
+    }
+    // Resolve the matching emissive stream after following shared color
+    // references. A shared color alone does not imply a glowing surface.
+    for(auto& m:w.materials) {
+        if(m.image<0 || m.name.ends_with("_off") || m.name.find("broken")!=string::npos)continue;
+        auto has=[&](string_view part){return m.name.find(part)!=string::npos;};
+        if(!(has("signage") || has("light_") || has("emissive") || has("candle_set_on") ||
+             has("marquee_on") || has("bus_sign") || (has("building_") && has("window"))))continue;
+        auto name=packages.imageName(m.image);
+        if(!name.ends_with("_c"))continue;
+        auto base=name.substr(0,name.size()-2);
+        if(!has("signage_neon") && !(base.find("light_")!=string::npos ||
+            base.find("sign")!=string::npos || base.find("window")!=string::npos ||
+            base.find("marquee")!=string::npos || base.find("candle")!=string::npos))continue;
+        auto it=images.find(base+"_e");
+        if(it!=images.end())m.emission=it->second;
     }
     // Material masks encode a blend, never an RGB albedo. A shared mask
     // may be referenced by a wet or damaged variant with the same base.
@@ -750,7 +774,9 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
             unsigned start=g.first;
             for(size_t n=0;n<list.size();n++){
                 unsigned id=list[n];
-                if(w.materials[id].image<0 && w.materials[g.material].image>=0) id=g.material;
+                const auto& part=w.materials[id];
+                if(part.image<0 && part.mask<0 && part.occlusion<0 && w.materials[g.material].image>=0)
+                    id=g.material;
                 w.surfaces.push_back({lo,hi,start,g.counts[n],id,unsigned(w.transforms.size()),g.material});
                 start+=g.counts[n];
             }
@@ -796,6 +822,31 @@ void placeRevive(World& w,const Region& r,const Catalog& catalog,unsigned imageC
         first+=count;
     }
     w.transforms.push_back(t);
+}
+void powerModels(World& w,const Region& r,const Catalog& catalog,unsigned imageCount) {
+    Images images;
+    for(unsigned i=0;i<imageCount;++i) {
+        const auto& name=catalog.imageName(i);
+        if(!name.starts_with("i_mtl_p7_zm_power_up_") || !name.ends_with("_o"))continue;
+        auto [it,fresh]=images.emplace(name,i);
+        if(!fresh && catalog.imagePixels(it->second)<65536 &&
+           catalog.imagePixels(it->second)<catalog.imagePixels(i))it->second=i;
+    }
+    for(size_t p:{0x4f5c916,0x4f6c0e3,0x4f700ed,0x4f770c7}) {
+        World temp;
+        auto mesh=decodeProp(temp,r,p,catalog,images);
+        check(mesh.counts.size()==1,"Unsupported power-up mesh");
+        auto name=temp.materials.at(mesh.material).name;
+        check(name.starts_with("p7_zm_power_up_") && !w.powerModels.contains(name),"Bad power-up model reference");
+        auto& model=w.powerModels[name];
+        model.vertices=std::move(temp.vertices);
+        model.indices=std::move(temp.indices);
+        model.counts=std::move(mesh.counts);
+        model.images.push_back(images.at("i_mtl_"+name+"_o"));
+        // Center the spin on the model bounds, including off-center pivots.
+        for(auto& v:model.vertices)for(int i=0;i<3;i++)
+            v.position[i]-=.5f*(mesh.lo[i]+mesh.hi[i]);
+    }
 }
 }
 
@@ -857,9 +908,10 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region body(0xecd9000,0xecdc000),strings(0,directoryStart);
     Region viewTracks(0x7cb8400,0x7cc3b6f);
     Region revive(0x4d82000,0x4d82800);
+    Region power(0x4f5c800,0x4f77800);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip,&characters,&body,&pistol,&strings,&viewTracks,&revive,&power}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -927,6 +979,7 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     mesh.data.shrink_to_fit();
     placeProps(world,dir,models,placements,packages,imageCount,aliases);
     placeRevive(world,revive,packages,imageCount);
+    powerModels(world,power,packages,imageCount);
     loadBrushes(world,clip);
     return world;
 }

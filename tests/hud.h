@@ -127,6 +127,9 @@ void main(){col=vec4(tint.rgb,tint.a*texture(atlas,uv).r);})");
             if(s.announcement>0 || s.nextRound>0)
                 text(s.nextRound>0?"ROUND CLEAR":"ROUND  "+to_string(s.round),x,85,35,cream,.5f,
                      min(1.f,max(s.announcement,s.nextRound)*2));
+            if(s.pickupMessage>0)text(s.pickupNames[s.pickupId],x,136,32,gold,.5f,min(1.f,s.pickupMessage*2));
+            if(s.doublePoints>0)text("DOUBLE POINTS    "+to_string(int(ceil(s.doublePoints))),x,height-67,22,gold,.5f);
+            if(s.instaKill>0)text("INSTA-KILL    "+to_string(int(ceil(s.instaKill))),x,height-38,22,gold,.5f);
             if(s.quickRevive)text("QUICK REVIVE",122,height-128,18,0x83dcff,0);
             if(s.recovery>0)text("REVIVING   "+to_string(int(ceil(s.recovery))),x,y+116,24,cream,.5f);
             else if(auto door=s.atGate())text("E   OPEN GATE  /  "+to_string(door->cost),x,y+116,24,gold,.5f);

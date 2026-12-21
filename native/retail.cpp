@@ -300,6 +300,12 @@ vector<Sample> samples(int fd) {
     add(924,"fly_triton_slide_forward_01");
     add(177,"chr\\revive\\open.");
     add(176,"chr\\revive\\close.");
+    add(3227,"powerups\\common\\grab.");
+    add(3229,"powerups\\common\\spawn.");
+    add(3231,"double\\off\\off_00");
+    add(3232,"instakill\\instakill_00");
+    add(3234,"maxammo\\max_ammo_00");
+    add(3235,"nuke\\nuke_flash");
     check(result.size()==size_t(Cue::count),"Incomplete cue table");
     return result;
 }

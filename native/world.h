@@ -73,6 +73,7 @@ struct World {
     std::array<Model,2> bodies,heads;
     Model revolver,hands;
     Model burst,gate;
+    std::map<std::string,Model> powerModels;
     Vec wallBuy{};
     Vec revive{};
     float reviveYaw=0;

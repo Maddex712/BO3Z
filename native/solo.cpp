@@ -1,5 +1,6 @@
 #include "solo.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <queue>
 #include <stdexcept>
@@ -16,6 +17,9 @@ void decay(float& v){v=max(0.f,v-dt);}
 
 Solo::Solo(Walker& w,const World& world,const Retail& source):player(w),map(world),assets(source),spawn(world.spawns.at(0)) {
     wall=world.wallBuy;
+    rng.seed(unsigned(chrono::steady_clock::now().time_since_epoch().count()));
+    for(auto& [key,pickup]:map.program.pickups)
+        if(!map.powerModels.contains(pickup.model))throw runtime_error("Missing registered model for "+key);
     reset();
 }
 void Solo::buildAlley() {
@@ -259,6 +263,10 @@ void Solo::reset() {
     cooldown=healDelay=invincible=accumulator=0;
     pending={};lethal=headshot=false;
     recovery=0;revivesUsed=0;quickRevive=false;
+    drops.clear();bag.clear();
+    doublePoints=instaKill=pickupMessage=0;
+    dropsThisRound=earned=pickupId=0;
+    nextDrop=dropStep=scripts.settings.at("zombie_powerup_drop_increment");
     ownsBurst=burst=false;otherMag=otherReserve=queued=0;
     announcement=3;spawnDelay=.65f;
     enemies.clear();sounds={Cue::round};
@@ -314,14 +322,77 @@ void Solo::fight(bool slash) {
         }
     }
     if(!victim || player.trace(camera.eye,d,range)<range) return;
-    victim->health-=slash?150:burst?(head?240:80):(head?210:64);
+    victim->health-=instaKill>0?victim->health:slash?150:burst?(head?240:80):(head?210:64);
     victim->hurt=.14f;
     hit=.18f;headshot=head && !slash;lethal=victim->health<=0;
     if(lethal) {
         kills++;
-        points+=slash?130:head?100:60;
+        score(slash?130:head?100:60);
+        if(earned>nextDrop)dropAt(victim->feet);
         sounds.push_back(Cue::kill);
-    } else {points+=10;sounds.push_back(Cue::hit);}
+    } else {score(10);sounds.push_back(Cue::hit);}
+}
+void Solo::score(int base) {
+    int value=base*(doublePoints>0?2:1);
+    points+=value;
+    earned+=value;
+}
+void Solo::dropAt(Vec p) {
+    if(dropsThisRound>=scripts.settings.at("zombie_powerup_drop_max_per_round"))return;
+    if(bag.empty()) {
+        for(auto& [key,def]:scripts.pickups)if(def.callback)bag.push_back(key);
+        shuffle(bag.begin(),bag.end(),rng);
+    }
+    if(bag.empty())return;
+    drops.push_back({bag.back(),p});
+    bag.pop_back();++dropsThisRound;
+    // Match the growth factor in the shared score monitor. Purchases
+    // reduce the balance but never reduce the cumulative score.
+    dropStep*=1.14f;
+    nextDrop+=dropStep;
+    sounds.push_back(Cue::drop);
+}
+void Solo::collect(const string& type) {
+    const auto& def=scripts.pickups.at(type);
+    // Bind the registered solo pickup handlers to the native combat state.
+    switch(def.callback) {
+    case 0xe72c77fa:
+        reserve=stock();
+        if(ownsBurst)otherReserve=burst?64:120;
+        pickupId=1;sounds.push_back(Cue::maxAmmo);break;
+    case 0x73857f09:
+        doublePoints=float(def.duration);pickupId=2;break;
+    case 0x325911de:
+        instaKill=float(def.duration);pickupId=3;sounds.push_back(Cue::instaKill);break;
+    case 0x576218b9:
+        for(auto& enemy:enemies)if(enemy.health>0) {
+            enemy.health=0;enemy.windup=enemy.fall=0;++kills;
+        }
+        score(400);
+        pickupId=4;sounds.push_back(Cue::nuke);break;
+    default:throw runtime_error("Unsupported power-up callback");
+    }
+    sounds.push_back(Cue::grab);
+    pickupMessage=2;
+}
+void Solo::updatePickups() {
+    bool doubling=doublePoints>0;
+    decay(doublePoints);decay(instaKill);decay(pickupMessage);
+    if(doubling && !doublePoints)sounds.push_back(Cue::doubleOff);
+    erase_if(drops,[&](Drop& drop) {
+        decay(drop.lifespan);
+        if(!drop.lifespan)return true;
+        auto p=player.feet();
+        if(recovery || distance(drop.pos,p)>48 || abs(drop.pos[2]-p[2])>42 || blocked(p,drop.pos))return false;
+        auto v=delta(drop.pos,p);
+        float d=sqrt(dot(v,v));
+        if(d>1) {
+            p[2]+=38;
+            for(auto& x:v)x/=d;
+            if(player.trace(p,v,d)<d-1)return false;
+        }
+        collect(drop.type);return true;
+    });
 }
 void Solo::pursue(Enemy& e) {
     decay(e.hurt);decay(e.cooldown);
@@ -394,6 +465,7 @@ void Solo::pursue(Enemy& e) {
 void Solo::tick(Input input) {
     if(!health) return;
     elapsed+=dt;
+    updatePickups();
     decay(hurt);decay(healDelay);decay(invincible);decay(hit);decay(announcement);
     decay(cooldown);decay(kick);decay(knife);
     if(recovery>0) {
@@ -493,7 +565,7 @@ void Solo::tick(Input input) {
         if(!nextRound) nextRound=5;
         decay(nextRound);
         if(!nextRound) {
-            round++;remaining=min(48,4+round*2);announcement=3;spawnDelay=.35f;
+            round++;dropsThisRound=0;remaining=min(48,4+round*2);announcement=3;spawnDelay=.35f;
             reserve=min(stock(),reserve+16);sounds.push_back(Cue::round);
         }
     }

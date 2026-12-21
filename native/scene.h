@@ -1,5 +1,6 @@
 #pragma once
 #include "world.h"
+#include <span>
 namespace t7 {
 // Coordinates are in map units, yaw and pitch are in radians.
 struct Camera { Vec eye; float yaw=0,pitch=0,zoom=1; };
@@ -12,7 +13,7 @@ public:
     Scene(const World& world,const Catalog& catalog);
     ~Scene();
     unsigned draw(const Camera& camera,int width,int height,bool textured=true,
-                  const std::function<void(float,float)>& actors={});
+                  const std::function<void(float,float)>& actors={},std::span<const Vec> pickupLights={});
     size_t textures() const;
 };
 }

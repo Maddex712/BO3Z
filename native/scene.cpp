@@ -113,7 +113,10 @@ void main(){
     }
     vec3 c=albedo.rgb*light;
     if(emissive==1)c+=vec3(2.3,1.4,.58)*(.65+.35*albedo.r);
-    if(emissive==2)c+=texture(emissionMap,st).rgb*tint*3.;
+    if(emissive>=2){
+        vec3 glow=texture(emissionMap,st).rgb;
+        c+=emissive==2?glow*tint*3.:glow*glow*tint*vec3(1.8,1.38,.96);
+    }
     c=c/(1.+.33*c)*1.15;
     float haze=1.-exp(-.00040*dist);
     pixel=vec4(mix(c,vec3(.17,.235,.34),haze),1.);
@@ -132,6 +135,8 @@ in vec2 uv;
 out vec4 pixel;
 uniform highp sampler2D depthMap;
 uniform sampler2D sceneMap;
+uniform vec3 pickupLights[4];
+uniform int pickupCount;
 uniform vec2 zoom;
 vec3 point(vec2 coord){
     float depth=texture(depthMap,coord).r;
@@ -159,6 +164,22 @@ void main(){
         c*=1.-clamp(occ*.19,0.,.66)*(1.-smoothstep(1250.,2400.,p.z));
     } else if(p.z>30000.) {
         c=mix(vec3(.25,.29,.38),vec3(.08,.13,.23),uv.y);
+    }
+    // Light nearby surfaces and integrate the glow along the visible
+    // part of the camera ray. Foreground geometry cuts off the glow.
+    if(pickupCount>0) {
+        vec3 ray=normalize(p);
+        for(int i=0;i<pickupCount;++i) {
+            vec3 source=pickupLights[i];
+            vec3 offset=source-p;
+            float d2=dot(offset,offset);
+            float lambert=max(0.,dot(n,offset)*inversesqrt(max(d2,.01)));
+            c+=vec3(.045,.57,.15)*lambert*(1.-smoothstep(64.,6000.,d2));
+            float along=dot(source,ray);
+            vec3 falloff=source-ray*along;
+            float glow=exp(-dot(falloff,falloff)/390.)*smoothstep(-25.,18.,length(p)-along);
+            c+=vec3(.08,.65,.24)*glow;
+        }
     }
     pixel=vec4(c,1.);
 })";
@@ -206,6 +227,7 @@ struct Draw {
     Vec secondary;
     int layer;
     GLuint emission=0;
+    bool neon=false;
 };
 }
 
@@ -436,7 +458,8 @@ Scene::Scene(const World& w,const Catalog& catalog):impl(make_unique<Impl>()) {
         bool bulb=on && (glass || model.find("light_bulb")!=string::npos || m.name.ends_with("_bulb"));
         bool cutout=model.find("foliage")!=string::npos || model.find("grass_")!=string::npos;
         Draw d{{},{},s.first,s.count,tex,m.overlay,s.transform,bulb,m.tint,cutout,m.secondary,layer};
-        d.emission=upload(m.emission);
+        if(on)d.emission=upload(m.emission);
+        d.neon=m.name.find("signage_neon")!=string::npos;
         for(unsigned i=0;i<3;i++) {
             d.center[i]=.5f*(s.lo[i]+s.hi[i]);
             d.extent[i]=.5f*(s.hi[i]-s.lo[i]);
@@ -464,7 +487,7 @@ Scene::~Scene()=default;
 size_t Scene::textures() const {return impl->images.size();}
 
 unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
-                     const function<void(float,float)>& actors) {
+                     const function<void(float,float)>& actors,span<const Vec> pickupLights) {
     auto& r=*impl;
     if(hypot(c.eye[0]-r.center[0],c.eye[1]-r.center[1])>520 || abs(c.eye[2]-r.center[2])>300)
         r.relight(c.eye);
@@ -528,8 +551,8 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
         if(!visible) continue;
         glUniform3fv(tint,1,d.tint.data());
         if(d.layer==4)glUniform3fv(secondary,1,d.secondary.data());
-        int source=d.emission && textured?2:int(d.lamp);
-        if(source==2) {
+        int source=d.emission && textured?(d.neon?2:3):int(d.lamp);
+        if(source>=2) {
             glActiveTexture(GL_TEXTURE3);
             glBindTexture(GL_TEXTURE_2D,d.emission);
             glActiveTexture(GL_TEXTURE0);
@@ -564,6 +587,16 @@ unsigned Scene::draw(const Camera& c,int width,int height,bool textured,
     glUseProgram(r.post);
     glUniform2f(glGetUniformLocation(r.post,"zoom"),zx,zy);
     glUniform1i(glGetUniformLocation(r.post,"depthMap"),1);
+    Vec lights[4];
+    int count=0;
+    for(auto p:pickupLights) {
+        for(int i=0;i<3;i++)p[i]-=c.eye[i];
+        if(dot(f,p)<=0 || dot(p,p)>1400*1400)continue;
+        lights[count++]={dot(right,p),dot(up,p),dot(f,p)};
+        if(count==4)break;
+    }
+    glUniform1i(glGetUniformLocation(r.post,"pickupCount"),count);
+    if(count)glUniform3fv(glGetUniformLocation(r.post,"pickupLights[0]"),count,lights[0].data());
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D,r.depth);
     glActiveTexture(GL_TEXTURE0);

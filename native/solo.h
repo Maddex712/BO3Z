@@ -3,6 +3,7 @@
 #include "walk.h"
 #include "retail.h"
 #include <set>
+#include <random>
 
 namespace t7 {
 struct Input {
@@ -16,6 +17,15 @@ struct Enemy {
     float yaw=0,stride=0,windup=0,cooldown=0,hurt=0,fall=0,stuck=0;
 };
 struct Solo {
+    struct Drop {
+        std::string type;
+        Vec pos;
+        float lifespan=30;
+    };
+    std::vector<Drop> drops;
+    float doublePoints=0,instaKill=0,pickupMessage=0;
+    int pickupId=0;
+    static constexpr const char* pickupNames[]={"","MAX AMMO","DOUBLE POINTS","INSTA-KILL","NUKE"};
     Walker& player;
     Camera camera;
     std::vector<Enemy> enemies;
@@ -51,6 +61,14 @@ struct Solo {
     int alive() const;
 private:
     const Retail& assets;
+    std::minstd_rand rng;
+    std::vector<std::string> bag;
+    int dropsThisRound=0,earned=0;
+    float dropStep=0,nextDrop=0;
+    void score(int base);
+    void dropAt(Vec p);
+    void updatePickups();
+    void collect(const std::string& type);
     struct Cell { Vec p; std::vector<int> edges; int next=-1; };
     struct Search {
         static constexpr int half=15,side=2*half+1;

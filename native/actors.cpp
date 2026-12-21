@@ -58,7 +58,7 @@ void main(){
         pos=v;
         gl_Position=vec4(-v.y*zoom.x,v.z*zoom.y,v.x*1.005-.501,v.x);
     } else {
-        if(kind==5)surfaceNormal=meshNormal.xyz*2.-1.;
+        if(kind==5 || kind==8)surfaceNormal=meshNormal.xyz*2.-1.;
         else if(kind==0)skin(v);
         else {
             v=pose(position,39);
@@ -100,11 +100,17 @@ void main(){
     vec3 view=normalize(kind>=2 && kind<=4?-pos:eye-pos);
     if(dot(n,view)<0.) n=-n;
     if(eyes){color=vec4(1.,.52,.045,1.);return;}
-    if(albedo.a<.36) discard;
     vec3 sun=normalize(vec3(-.35,-.48,1.));
     float diffuse=max(0.,dot(n,sun));
     float spec=pow(max(0.,dot(n,normalize(sun+view))),16.);
     float rim=pow(1.-max(0.,dot(n,view)),3.);
+    if(kind==8) {
+        // The drop models carry a single-channel occlusion texture.
+        vec3 gold=vec3(1.,.69,.16)*(.54+.64*diffuse)*albedo.r;
+        color=vec4(gold+vec3(1.,.91,.54)*spec+vec3(.08,1.,.35)*(.16+.88*rim),1.);
+        return;
+    }
+    if(albedo.a<.36) discard;
     vec3 rgb=albedo.rgb*(vec3(.59,.66,.78)+vec3(.72,.61,.44)*diffuse);
     if(kind>=2 && kind<=4){
         if(kind==2) {
@@ -136,12 +142,14 @@ struct Buffer {
         glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,sizeof(WorldVertex),(void*)offsetof(WorldVertex,u));
         glEnableVertexAttribArray(4);
         glVertexAttribPointer(4,4,GL_UNSIGNED_INT_2_10_10_10_REV,GL_TRUE,sizeof(WorldVertex),(void*)offsetof(WorldVertex,normal));
-        glBindBuffer(GL_ARRAY_BUFFER,buffers[1]);
-        glBufferData(GL_ARRAY_BUFFER,m->skin.size()*sizeof(Skin),m->skin.data(),GL_STATIC_DRAW);
-        glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2,4,GL_UNSIGNED_BYTE,GL_TRUE,sizeof(Skin),nullptr);
-        glEnableVertexAttribArray(3);
-        glVertexAttribIPointer(3,4,GL_UNSIGNED_SHORT,sizeof(Skin),(void*)offsetof(Skin,joints));
+        if(!m->skin.empty()) {
+            glBindBuffer(GL_ARRAY_BUFFER,buffers[1]);
+            glBufferData(GL_ARRAY_BUFFER,m->skin.size()*sizeof(Skin),m->skin.data(),GL_STATIC_DRAW);
+            glEnableVertexAttribArray(2);
+            glVertexAttribPointer(2,4,GL_UNSIGNED_BYTE,GL_TRUE,sizeof(Skin),nullptr);
+            glEnableVertexAttribArray(3);
+            glVertexAttribIPointer(3,4,GL_UNSIGNED_SHORT,sizeof(Skin),(void*)offsetof(Skin,joints));
+        }
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,buffers[2]);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER,m->indices.size()*4,m->indices.data(),GL_STATIC_DRAW);
         glBindVertexArray(0);
@@ -152,6 +160,7 @@ struct Buffer {
 struct Actors::Impl {
     GLuint shader=sceneProgram(vertex,fragment);
     Buffer bodies[2],heads[2],gun,hands,burst,gate;
+    map<string,Buffer> power;
     int metal=-1,chalk=-1;
     map<string,GLuint> ui;
     GLuint panel=0;
@@ -247,6 +256,7 @@ void main(){
     }
     impl->prepare(impl->hands,world.hands,catalog,110);
     impl->prepare(impl->gate,world.gate,catalog,0);
+    for(auto& [name,model]:world.powerModels)impl->prepare(impl->power[name],model,catalog,0);
     impl->metal=world.metal;
     impl->prepare(impl->gun,world.revolver,catalog,16,world.metal);
     impl->chalk=world.chalk;
@@ -283,9 +293,14 @@ void Actors::panels(const Solo& s,int w,int h) {
         draw("revive_skull",x,y,160,160,{1,1,1},1);
     }
     if(s.round<=5) {
-        auto key="rnd_mrk"+to_string(s.round)+"def";
-        auto& t=assets.hud.at(key);
-        draw(key,30,height-115,t.width*.66f,t.height*.66f,{3,2,2},1);
+        // Each of the first four files contains one stroke. The fifth
+        // crosses all four and therefore uses the full width.
+        for(int i=1;i<=s.round;++i) {
+            auto key="rnd_mrk"+to_string(i)+"def";
+            auto& t=assets.hud.at(key);
+            float x=i==5?24:24+22*(i-1);
+            draw(key,x,height-115+(132-t.height)*.25f,t.width*.66f,t.height*.66f,{3,2,2},1);
+        }
     } else {
         float x=23;
         for(char digit:to_string(s.round)){
@@ -300,6 +315,15 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
     auto c=s.camera;
     float cx=cos(c.yaw),sx=sin(c.yaw),cy=cos(c.pitch),sy=sin(c.pitch);
     float axes[]={sx,-cx*sy,cx*cy,-cx,-sx*sy,sx*cy,0,cy,sy};
+    vector<Vec> lights;
+    vector<Buffer*> pickups;
+    for(auto& drop:s.drops) {
+        if(drop.lifespan<5 && fmod(drop.lifespan,.4f)<.12f)continue;
+        auto p=drop.pos;
+        p[2]+=38+3*sin(s.elapsed*3);
+        lights.push_back(p);
+        pickups.push_back(&r.power.at(s.scripts.pickups.at(drop.type).model));
+    }
     scene.draw(c,w,h,textures,[&](float zx,float zy){
         glUseProgram(r.shader);
         glUniform2f(r.loc("zoom"),zx,zy);
@@ -314,6 +338,11 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             glUniform3fv(r.loc("origin"),1,g.pos.data());
             r.value("yaw",g.yaw);r.draw(r.gate,5);
         }
+        for(size_t i=0;i<pickups.size();++i) {
+            glUniform3fv(r.loc("origin"),1,lights[i].data());
+            r.value("yaw",s.elapsed*1.8f);
+            r.draw(*pickups[i],8);
+        }
         for(auto& e:s.enemies) {
             glUniform3fv(r.loc("origin"),1,e.feet.data());
             if(e.fall<.6f)r.sprite(6);
@@ -323,7 +352,7 @@ void Actors::draw(Scene& scene,const Solo& s,int w,int h,bool textures) {
             r.draw(r.bodies[e.id%2],0);
             r.draw(r.heads[(e.id/2)%2],1);
         }
-    });
+    },lights);
     glClear(GL_DEPTH_BUFFER_BIT);
     if(s.recovery>0) {
         glBindVertexArray(0);glDisable(GL_DEPTH_TEST);glUseProgram(0);

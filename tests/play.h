@@ -218,6 +218,62 @@ inline void soloTest(Display& display,t7::Scene& scene,Match& match,t7::Actors& 
         cout<<"PASS earned route from alley through Junction into Canals, "<<game.points<<" left"<<endl;
         draw("canals");
     }
+    // Earn a drop using only normal shots and reloading. The bag is randomized.
+    match.start();
+    for(int i=0;i<6400 && game.health && game.drops.empty();++i) {
+        t7::Input in;
+        float best=1e6f;
+        for(auto& e:game.enemies)if(e.health>0) {
+            auto pos=game.camera.eye,head=game.head(e);
+            float x=head[0]-pos[0],y=head[1]-pos[1],d=hypot(x,y);
+            if(d>=best)continue;
+            best=d;
+            game.camera.yaw=atan2(y,x);game.camera.pitch=atan2(head[2]-pos[2],d);
+        }
+        if(best<280){in.aim=best>125;in.fire=i%13==0;}
+        else in.reload=game.mag<6;
+        match.update(1.f/60,in);
+    }
+    check(game.drops.size()==1 && game.health && game.points>2500,"Missing earned drop");
+    auto drop=game.drops.front();
+    auto eye=game.camera.eye;
+    float dx=drop.pos[0]-eye[0],dy=drop.pos[1]-eye[1];
+    game.camera.yaw=atan2(dy,dx);game.camera.pitch=atan2(drop.pos[2]+38-eye[2],hypot(dx,dy));
+    match.pause();
+    for(int i=0;i<60;++i)match.update(1.f/60,{.forward=1});
+    check(game.drops.at(0).lifespan==drop.lifespan,"Drop expired during pause");
+    match.start();
+    for(int i=0;i<140 && !game.drops.empty() && game.health;++i) {
+        if(i==48) {
+            eye=game.camera.eye;
+            game.camera.pitch=atan2(drop.pos[2]+38-eye[2],hypot(drop.pos[0]-eye[0],drop.pos[1]-eye[1]));
+            draw("drop");
+        }
+        match.update(1.f/60,{.forward=1});
+    }
+    map<string,int> ids{{"full_ammo",1},{"double_points",2},{"insta_kill",3},{"nuke",4}};
+    check(game.drops.empty() && game.pickupId==ids.at(drop.type) && game.pickupMessage>0,"Drop collection failed");
+    sound.play(game);
+    draw("collected");
+    cout<<"PASS earned "<<drop.type<<" on round "<<game.round<<", walked to it and collected it"<<endl;
+    match.start();
+    for(auto& [key,id]:ids) {
+        auto p=game.player.feet();
+        p[0]+=110;
+        game.drops={{key,p}};
+        game.camera.yaw=0;game.camera.pitch=-.18f;
+        draw("model-"+key);
+        game.drops.front().pos=game.player.feet();
+        match.update(1.f/60,{});
+        check(game.pickupId==id,"Incorrect pickup notice");
+    }
+    game.round=5;
+    draw("combined");
+    float timer=game.doublePoints;
+    match.pause();
+    for(int i=0;i<60;i++)match.update(1.f/60,{});
+    check(timer>29 && game.doublePoints==timer && game.instaKill>29,"Timer changed during pause");
+    match.start();
     int hits=0;
     for(int i=1;i<=5;++i) {
         game.selectDistrict(i);

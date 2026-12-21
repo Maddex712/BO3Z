@@ -169,6 +169,7 @@ enum class Op {
     EvalArray,NextArrayKey,CastFieldObject,EvalFieldVariable,
     IW_EvalLevelFieldVariable,JumpOnTrue,EvalArrayRef,Jump,
     IW_EvalSelfFieldVarRef,SingleEndOn,GetShort,Return,
+    GetUndefined,GetResolveFunction,NotEqual,
 };
 Op decode(uint16_t op) {
     switch(op) {
@@ -305,6 +306,23 @@ Op decode(uint16_t op) {
         return Op::IW_GetLevel;
     case 0x148c: case 0x2f3: case 0xd6f:
         return Op::ScriptMethodCall;
+    case 0x241: case 0x444: case 0x5b4: case 0x768: case 0xa09: case 0xa5c: case 0xd7b:
+    case 0xdd4: case 0xeaa: case 0xeca: case 0x10e9: case 0x1cd8: case 0x1fec:
+        return Op::GetUndefined;
+    case 0x421:
+        return Op::GetZero;
+    case 0x16bc:
+        return Op::DecTop;
+    case 0x6a9: case 0x7e8: case 0xe9b: case 0x1e31:
+        return Op::GetShort;
+    case 0x514: case 0x565: case 0xc1d: case 0xc44: case 0x15ce: case 0x1634: case 0x16e2:
+        return Op::GetResolveFunction;
+    case 0x2da: case 0x935: case 0x1c4d:
+        return Op::NotEqual;
+    case 0x6b7: case 0x6d2: case 0x1785:
+        return Op::JumpOnFalse;
+    case 0x21b: case 0x8e2: case 0xa77: case 0xf4d:
+        return Op::GetString;
     default:throw runtime_error("Unimplemented GSC opcode "+to_string(op));
     }
 }
@@ -340,7 +358,8 @@ struct Machine {
     }
     struct Entity {unsigned index;};
     enum class Array {Entities,ByName};
-    using Value=variant<monostate,int,string,Entity,Array,vector<string>>;
+    struct Function {unsigned symbol,space;};
+    using Value=variant<monostate,int,string,Entity,Array,vector<string>,Function>;
     span<const string> districts;
     map<string,Entity> named;
     unsigned districtArray=0;
@@ -397,6 +416,21 @@ struct Machine {
                 check(frame<2 && stack.empty(),"Invalid call nesting");++frame;break;
             case Op::GetByte:stack.emplace_back(field<uint8_t>(b,pc));pc+=2;break;
             case Op::GetShort:stack.emplace_back(int(h(pc)));pc+=2;break;
+            case Op::GetUndefined:stack.emplace_back(monostate{});break;
+            case Op::NotEqual:{
+                auto rhs=get<string>(pop());
+                stack.emplace_back(int(get<string>(pop())!=rhs));break;
+            }
+            case Op::GetResolveFunction:{
+                auto f=calls.at(site);
+                aligned(8);
+                check((f.type==1 || f.type==33) && pc+8<=stop && u(pc)==f.symbol,"Invalid function reference");
+                pc+=8;
+                // Only execute the variable declarations in shared startup.
+                // FX setup and the global drop monitor are not implemented.
+                if(symbol==0xc35e6aab && f.symbol==0x4a83af2b && f.space==0x22646992)return;
+                stack.emplace_back(Function{f.symbol,f.space});break;
+            }
             case Op::GetZero:stack.emplace_back(0);break;
             case Op::GetString:
                 aligned(4);
@@ -486,7 +520,28 @@ struct Machine {
                 auto str=[&](int i){return get<string>(stack.at(i));};
                 auto num=[&](int i){return get<int>(stack.at(i));};
                 Value result=0;
-                if(f.space==0x74c57fc0 && f.symbol==0x023ee6fc && f.type==2 && !level &&
+                if(f.space==0x52bfb19e && f.symbol==0xaa966a7e && f.type==2) {
+                    out.settings[str(0)]=num(1);
+                } else if(f.space==0x22646992 && f.type==2) {
+                    auto& pickup=out.pickups[str(0)];
+                    if(f.symbol==0x3d5f6a1f) {
+                        auto fn=get<Function>(stack.at(1));
+                        check(fn.space==u(u(32)+12),"Foreign pickup callback");
+                        pickup.callback=fn.symbol;
+                    } else if(f.symbol==0x1be071ae) {
+                        auto fn=get<Function>(stack.at(3));
+                        check(fn.space==f.space && fn.symbol==0xd1b42977,"Unknown pickup predicate");
+                        pickup.model=str(1);pickup.label=str(2);
+                        if(f.arity==11)pickup.duration=out.settings.at(str(9));
+                    } else throw runtime_error("Unknown power-up registration");
+                } else if(f.type==34 && f.symbol==0x6f1ebe57 && str(0)=="g_gametype") {
+                    result=string("zclassic");
+                } else if(f.type==34 && f.symbol==0x57b2be45 && str(0)=="zclassic") {
+                    result=str(0); // Already lowercase.
+                } else if(f.space==0x71e9cb84 && f.symbol==0x50f16166 && f.type==2) {
+                    // Nuke client-field registrations. Solo has no replicated counter.
+                    check(str(1)=="zm_nuked" && str(4)=="counter","Unknown client field");
+                } else if(f.space==0x74c57fc0 && f.symbol==0x023ee6fc && f.type==2 && !level &&
                    op==Op::ScriptFunctionCall && !f.arity) {
                     result=1; // The perk module queries whether this is a solo match.
                 } else if(f.space==0x98109a33 && f.type==2 && !level && op==Op::ScriptFunctionCall) {
@@ -541,7 +596,7 @@ struct Machine {
 };
 } // namespace
 
-MapProgram bootZod(int fd,const vector<string>& districts) {
+MapProgram bootZod(int fd,int sharedFd,const vector<string>& districts) {
     auto modules=readModules(fd);
     MapProgram out;
     out.code=make_shared<Bytes>(std::move(modules.at("scripts/zm/zm_zod.gsc").bytecode));
@@ -554,6 +609,19 @@ MapProgram bootZod(int fd,const vector<string>& districts) {
     Machine revive(modules.at("scripts/zm/_zm_perk_quick_revive.gsc").bytecode,out,out.serverFields);
     revive.run(0x72474405);
     out.revivePrice=revive.returnValue;
+    {
+        auto shared=readModules(sharedFd);
+        Machine settings(shared.at("scripts/zm/_zm_powerups.gsc").bytecode,out,out.serverFields);
+        settings.run(0xc35e6aab);
+    }
+    for(string key:{"full_ammo","double_points","insta_kill","nuke"}) {
+        auto& module=modules.at("scripts/zm/_zm_powerup_"+key+".gsc");
+        Machine reg(module.bytecode,out,out.serverFields);
+        reg.run(0x8c87d8eb);
+        auto& p=out.pickups.at(key);
+        check(p.callback && p.model.starts_with("p7_zm_power_up_") && !p.label.empty() &&
+              p.duration>=0 && p.duration<600,"Invalid power-up registration");
+    }
     check(out.revivePrice>0 && out.revivePrice<10000,"Invalid perk price");
     check(out.initialized && out.waits.size()==3,"Incomplete map setup");
     return out;

@@ -53,7 +53,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     private GLSurfaceView view;
     private Overlay overlay;
     private final Controls controls=new Controls();
-    private final int[] state=new int[16],previous=new int[16];
+    private final int[] state=new int[19],previous=new int[19];
     private long clock;
     private int width,height;
     private volatile boolean failed,background;
@@ -122,7 +122,7 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
             try {
                 Map<String,Uri> index=files(root,DocumentsContract.getTreeDocumentId(root));
                 ArrayList<String> names=new ArrayList<>();
-                for(String name:new String[]{"zm_zod.ff","core_common.ff","zm_common.ff","en_core_ui.ff","zm_zod_patch.ff"}){
+                for(String name:new String[]{"zm_zod.ff","core_common.ff","zm_common.ff","en_core_ui.ff","zm_zod_patch.ff","zm_patch.ff"}){
                     descriptors.add(file(index,name));names.add(name);
                 }
                 for(String name:index.keySet())if(name.endsWith(".xpak")){
@@ -290,7 +290,8 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
     }
     private final class Overlay extends View {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        volatile int[] values=new int[16];
+        private final String[] pickups={"","MAX AMMO","DOUBLE POINTS","INSTA-KILL","NUKE"};
+        volatile int[] values=new int[19];
         Overlay(Typeface f){super(Play.this);values[0]=-1;p.setTypeface(f);p.setShadowLayer(4,1,2,0xff000000);}
         void line(Canvas c,String text,float x,float y,float size,int color){
             p.setTextSize(size);p.setColor(color);c.drawText(text,x,y,p);
@@ -319,6 +320,9 @@ public final class Play extends Activity implements GLSurfaceView.Renderer {
                 return;
             }
             if(v[10]<=0)line(c,"+",w/2,h/2+6,20,white);
+            if(v[16]>0)line(c,pickups[v[16]],w/2,136,32,gold);
+            if(v[17]>0)line(c,"DOUBLE POINTS    "+v[17],w/2,h-67,22,gold);
+            if(v[18]>0)line(c,"INSTA-KILL    "+v[18],w/2,h-38,22,gold);
             if(v[10]<0)line(c,"QUICK REVIVE",164,h-128,19,0xff83dcff);
             line(c,""+v[2],173,h-55,36,gold);
             line(c,""+v[4],w-115,h-42,47,white);

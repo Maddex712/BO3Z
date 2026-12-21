@@ -41,6 +41,13 @@ struct ZoneLink {
     int enabled,sourceWeight,targetWeight;
 };
 struct MapProgram {
+    struct Pickup {
+        std::string model,label;
+        unsigned callback=0;
+        int duration=0;
+    };
+    std::map<std::string,Pickup> pickups;
+    std::map<std::string,int> settings;
     struct Frame {
         unsigned symbol;
         size_t pc;
@@ -65,7 +72,7 @@ struct MapProgram {
     void resumeDistricts(const std::set<std::string>& flags);
 };
 // Runs the map-local startup exports with native zone bindings.
-MapProgram bootZod(int mapPatchFd,const std::vector<std::string>& districts);
+MapProgram bootZod(int mapPatchFd,int sharedPatchFd,const std::vector<std::string>& districts);
 class Scripts {
     struct Impl;
     std::unique_ptr<Impl> impl;

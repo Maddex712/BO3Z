@@ -171,7 +171,11 @@ int main(int argc,char** argv) try {
         cout<<" candidates="<<cursor<<" sample="<<hex<<digest.value<<dec<<endl;
         if(name=="zm_zod") {
             auto w=t7::loadZod(Input(file).fd,catalog,info.images);
-            w.program=t7::bootZod(Input(dir/"zm_zod_patch.ff").fd,w.districts);
+            w.program=t7::bootZod(Input(dir/"zm_zod_patch.ff").fd,Input(dir/"zm_patch.ff").fd,w.districts);
+            if(w.program.pickups.size()!=4 || w.program.pickups.at("insta_kill").duration!=30 ||
+               w.program.pickups.at("double_points").duration!=30 || w.program.settings.at("zombie_powerup_drop_increment")!=2000 ||
+               w.program.settings.at("zombie_powerup_drop_max_per_round")!=4)
+                throw runtime_error("Power-up registration failed");
             if(w.program.links.size()!=159 || w.program.triggers.size()!=23 || w.program.serverFields.size()!=4 ||
                w.program.clientFields.size()!=2 || !w.program.initialized || w.program.waits.size()!=3 ||
                w.program.districtFields.size()!=3 || w.districts.size()!=4 || w.lights.size()<100 ||
@@ -210,13 +214,31 @@ int main(int argc,char** argv) try {
             geometry.add(w.indices);
             geometry.add(w.vertices);
             unsigned matches[4]{};
-            unsigned neon=0;
-            for(auto& m:w.materials)if(m.emission>=0)neon++;
-            if(!neon)throw runtime_error("Missing neon emission maps");
+            unsigned neon=0,fixtures=0;
+            bool basin=false,teak=false;
+            for(auto& m:w.materials) {
+                if(m.emission>=0) {
+                    if(m.name.ends_with("_off"))throw runtime_error("Inactive fixture is glowing");
+                    if(m.name.find("signage_neon")!=string::npos)++neon;
+                    else ++fixtures;
+                }
+                if(m.name=="p7_zm_zod_beast_basin" && m.image>=0 &&
+                   catalog.imageName(m.image)=="i_mtl_p7_zm_zod_beast_basin_c")basin=true;
+                if(m.name=="t7_wood_planks_weathered_teak" && m.image>=0 &&
+                   catalog.imageName(m.image)=="i_t7_wood_planks_weatherd_teak_c")teak=true;
+            }
+            if(!neon || !fixtures || !basin || !teak)throw runtime_error("Missing map lighting or color maps");
             for(auto& m:w.materials) ++matches[unsigned(m.match)];
             geometry.add(w.transforms);
             for(auto& brush:w.brushes) geometry.add(brush.rim);
             geometry.add(w.entrances);
+            for(auto& [type,pickup]:w.program.pickups) {
+                const auto& model=w.powerModels.at(pickup.model);
+                if(model.vertices.empty() || model.indices.empty() || model.images.size()!=1)
+                    throw runtime_error("Missing power-up mesh for "+type);
+                geometry.add(model.vertices);geometry.add(model.indices);
+                geometry.add(catalog.image(model.images.front()).rgba);
+            }
             unsigned actorVertices=0;
             for(auto m:{&w.revolver,&w.hands,&w.burst,&w.bodies[0],&w.bodies[1],&w.heads[0],&w.heads[1]}) {
                 if(m->vertices.empty() || m->skin.size()!=m->vertices.size() || m->counts.size()!=m->images.size())
@@ -257,12 +279,46 @@ int main(int argc,char** argv) try {
             game.reset();
             if(game.health!=100 || game.alive() || game.reserve!=32)
                 throw runtime_error("Round reset failed");
+            // Exercise every callback independent of the random drop order.
+            auto take=[&](string type) {
+                game.drops.push_back({type,player.feet()});
+                game.advance(1.f/60,{});
+                if(!game.drops.empty() || !game.pickupMessage)throw runtime_error("Uncollected "+type);
+            };
+            game.drops.push_back({"nuke",player.feet(),.01f});
+            game.advance(1.f/60,{});
+            if(!game.drops.empty() || game.pickupId || game.points!=500)throw runtime_error("Expired pickup applied");
+            game.reserve=1;game.mag=3;game.ownsBurst=true;
+            take("full_ammo");
+            if(game.mag!=3 || game.reserve!=64)throw runtime_error("Max Ammo modified clip or missed reserve");
+            game.advance(1.f/60,{.swapGun=true});
+            if(!game.burst || game.reserve!=120)throw runtime_error("Stored weapon missed Max Ammo");
+            game.reset();
+            take("double_points");take("insta_kill");
+            if(game.doublePoints<29.9f || game.instaKill!=30)throw runtime_error("Timed pickup duration");
+            auto target=player.feet();
+            target[0]+=55;
+            game.camera.yaw=game.camera.pitch=0;
+            game.enemies.push_back({target,0,1000});
+            game.advance(1.f/60,{.melee=true});
+            if(game.kills!=1 || game.points!=760)throw runtime_error("Timed pickups failed on melee");
+            for(int i=0;i<180;++i)game.advance(1.f/60,{});
+            int alive=game.alive();
+            take("nuke");
+            if(!alive || game.alive() || game.kills!=alive+1 || game.points!=1560)
+                throw runtime_error("Nuke damage or Double Points failed");
+            game.doublePoints=game.instaKill=.01f;
+            game.advance(1.f/60,{});
+            if(game.doublePoints || game.instaKill)throw runtime_error("Timed effect never expired");
+            take("insta_kill");
+            game.reset();
+            if(game.pickupId || game.instaKill || game.pickupMessage)throw runtime_error("Pickup survived restart");
             if(w.brushes.size()<33000 || w.placed<58000) throw runtime_error("Placement or collision regression");
             cout<<"world="<<w.checkedSurfaces<<" static="<<w.fixedSurfaces
                 <<" triangles="<<w.fixedTriangles<<" spawns="<<w.spawns.size()
                 <<" props="<<w.placed<<"/"<<w.nearby<<" brushes="<<w.brushes.size()
                 <<" actorVertices="<<actorVertices
-                <<" instructions="<<w.program.instructions<<" neon="<<neon<<" poses="<<poses<<" hud="<<assets.hud.size()<<" solo=ok"
+                <<" instructions="<<w.program.instructions<<" neon="<<neon<<" fixtures="<<fixtures<<" poses="<<poses<<" hud="<<assets.hud.size()<<" solo=ok"
                 <<" inline="<<matches[1]<<" name="<<matches[2]<<" variant="<<matches[3]
                 <<" neutral="<<matches[0]<<" geometry="<<hex<<geometry.value<<dec<<endl;
         }

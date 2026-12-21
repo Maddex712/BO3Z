@@ -70,7 +70,7 @@ int main(int argc,char** argv) try {
     auto info=catalog.select("zm_zod");
     if(info.missing) throw runtime_error("Missing shared zm_zod XPAK objects");
     auto world=t7::loadZod(File(zone/"zm_zod.ff").fd,catalog,info.images);
-    world.program=t7::bootZod(File(zone/"zm_zod_patch.ff").fd,world.districts);
+    world.program=t7::bootZod(File(zone/"zm_zod_patch.ff").fd,File(zone/"zm_patch.ff").fd,world.districts);
     cout<<world.program.waits.size()<<" district threads waiting, "<<world.lights.size()<<" map lights"<<endl;
     cout<<"Zod script instructions "<<world.program.instructions<<", links "<<world.program.links.size()
         <<", gates "<<world.gates.size()<<", areas "<<world.volumes.size()<<", entrances "<<world.spawnLocations.size()<<endl;
