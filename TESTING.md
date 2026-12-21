@@ -31,10 +31,15 @@ zone="/path/to/Call of Duty Black Ops III/zone"
 bash tests/viewer.sh "$zone"
 ```
 
-Move with WASD, look with the mouse and use Q or E to descend or ascend. Hold left Shift to fly faster. Keys 1 through 4 return to the four initial spawns. T toggles textures and Esc closes the viewer. The camera passes through walls. Prop selection stays anchored to the first spawn.
+Walk with WASD, look with the mouse, hold left Shift to sprint and press Space to jump. Keys 1 through 4 return to the four initial spawns. F switches to a free camera with Q and E for descent and ascent. Press F again to resume walking from the last position on foot. T toggles textures and Esc closes the viewer.
+
+Props and local shadows stay anchored to the first spawn. Some obstacles still lack collision. A guard prevents movement over gaps with no supporting surface within 90 units below the player, which can also block intentional drops.
 
 ```bash
-# Hidden window on the desktop display
+# Test four starts, jumps, landings, 16 walking routes and the truck approach without a display
+bash tests/viewer.sh "$zone" --walk-test
+
+# Check texture toggling, walking and spawn reset, then time 120 frames in a hidden window
 bash tests/viewer.sh "$zone" --smoke
 
 # Six local PNG captures with Mesa software rendering
@@ -42,6 +47,14 @@ bash tests/viewer.sh "$zone" ../build/bo3z/linux/zod
 ```
 
 Use a dedicated output directory. The capture run replaces view0.png through view5.png in it. Keep captured game imagery local.
+
+Check the renderer name printed at startup. If WSLg selects llvmpipe on an NVIDIA system with Mesa's D3D12 driver installed, the following settings were used for the GPU test.
+
+```bash
+MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA GALLIUM_DRIVER=d3d12 \
+MESA_LOADER_DRIVER_OVERRIDE=d3d12 LD_LIBRARY_PATH=/usr/lib/wsl/lib \
+bash tests/viewer.sh "$zone" --smoke
+```
 
 ## Android builds on Windows
 

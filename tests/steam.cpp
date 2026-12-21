@@ -176,9 +176,11 @@ int main(int argc,char** argv) try {
             unsigned matches[4]{};
             for(auto& m:w.materials) ++matches[unsigned(m.match)];
             geometry.add(w.transforms);
+            for(auto& brush:w.brushes) geometry.add(brush.rim);
+            if(w.brushes.size()<33000 || w.placed<4500) throw runtime_error("Placement or collision regression");
             cout<<"world="<<w.checkedSurfaces<<" static="<<w.fixedSurfaces
                 <<" triangles="<<w.fixedTriangles<<" spawns="<<w.spawns.size()
-                <<" props="<<w.placed<<"/"<<w.nearby
+                <<" props="<<w.placed<<"/"<<w.nearby<<" brushes="<<w.brushes.size()
                 <<" inline="<<matches[1]<<" name="<<matches[2]<<" variant="<<matches[3]
                 <<" neutral="<<matches[0]<<" geometry="<<hex<<geometry.value<<dec<<endl;
         }

@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "walk.h"
 #include <SDL2/SDL.h>
 #include <GLES3/gl3.h>
 #include <png.h>
@@ -28,7 +29,7 @@ struct Display {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
-        window=SDL_CreateWindow("BO3Z | zm_zod | Fly camera",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,
+        window=SDL_CreateWindow("BO3Z | Shadows of Evil | Walk | F for free camera",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,
             1280,720,SDL_WINDOW_OPENGL|(batch?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE));
         if(!window || !(context=SDL_GL_CreateContext(window))) throw runtime_error(SDL_GetError());
         if(!batch) SDL_SetRelativeMouseMode(SDL_TRUE);
@@ -67,13 +68,54 @@ int main(int argc,char** argv) try {
     auto info=catalog.select("zm_zod");
     if(info.missing) throw runtime_error("Missing shared zm_zod XPAK objects");
     auto world=t7::loadZod(File(zone/"zm_zod.ff").fd,catalog,info.images);
+    uint64_t total=0,texturedArea=0;
+    for(const auto& s:world.surfaces) {
+        const auto& m=world.materials.at(s.material);
+        if(m.hidden || (m.overlay && m.image<0)) continue;
+        total+=s.count/3;
+        if(m.image>=0) texturedArea+=s.count/3;
+    }
+    cout<<"Texture bindings on "<<texturedArea<<"/"<<total<<" drawable triangle instances"<<endl;
+    t7::Walker walker(world);
+    cout<<world.brushes.size()<<" solid prisms"<<endl;
+    if(batch && string_view(argv[2])=="--walk-test") {
+        for(auto spawn:world.spawns) {
+            walker.reset(spawn);
+            auto p=walker.feet();
+            if(p[2]<122 || p[2]>134) throw runtime_error("Unexpected spawn floor");
+            cout<<"spawn "<<p[0]<<" "<<p[1]<<" ground "<<p[2]<<endl;
+            walker.move(.20f,0,0,true);
+            if(walker.grounded() || walker.feet()[2]<p[2]+15) throw runtime_error("Jump failed");
+            for(int i=0;i<8;i++) walker.move(.1f,0,0);
+            if(!walker.grounded() || abs(walker.feet()[2]-p[2])>.5f) throw runtime_error("Landing failed");
+            for(auto dir:{t7::Vec{1,0},t7::Vec{0,1},t7::Vec{0,-1},t7::Vec{-1,0}}) {
+                walker.reset(spawn);
+                for(int i=0;i<20;i++) walker.move(.1f,dir[0]*190,dir[1]*190);
+                auto q=walker.feet();
+                cout<<"  "<<dir[0]<<","<<dir[1]<<" -> "<<q[0]<<" "<<q[1]<<" "<<q[2]<<endl;
+                if(q[2]<60 || q[2]>240) throw runtime_error("Escaped the alley");
+                if(dir[0]>0 && q[0]-p[0]<280) throw runtime_error("Could not walk down the alley");
+                if(dir[1]<0 && (q[1]<-5459 || q[1]>-5456))
+                    throw runtime_error("South wall stop disagrees with map");
+                if(spawn[0]==776 && dir[1]>0 && abs(q[1]+5238)>.1f)
+                    throw runtime_error("Storefront clip brush missed");
+            }
+        }
+        walker.reset(world.spawns[0]);
+        for(int i=0;i<10;i++) walker.move(.1f,150,-105);
+        auto truckStop=walker.feet();
+        cout<<"Truck approach "<<truckStop[0]<<" "<<truckStop[1]<<" "<<truckStop[2]<<endl;
+        if(!walker.grounded() || abs(truckStop[0]-991)>3 || abs(truckStop[1]+5378)>3)
+            throw runtime_error("Unexpected slide or stop at the truck");
+        return 0;
+    }
     cout<<world.placed<<"/"<<world.nearby<<" nearby props, "<<world.vertices.size()<<" vertices"<<endl;
     Display display(batch);
     t7::Scene scene(world,catalog);
     cout<<scene.textures()<<" textures uploaded"<<endl;
     auto spawn=[&](int i) {
-        t7::Camera c{world.spawns.at(i),0,0};
-        c.eye[2]+=60;
+        walker.reset(world.spawns.at(i));
+        t7::Camera c{walker.eye(),0,0};
         return c;
     };
     t7::Camera c=spawn(0);
@@ -85,12 +127,32 @@ int main(int argc,char** argv) try {
             scene.draw(c,960,540,false);
             if(first==readback(960,540)) throw runtime_error("Texture toggle had no effect");
             SDL_GL_SwapWindow(display.window);
-            c.eye[0]+=72;
+            for(int i=0;i<24;i++) walker.move(1.f/60,180,0);
+            c.eye=walker.eye();
+            if(c.eye[0]<925 || !walker.grounded()) throw runtime_error("No walking progress");
             scene.draw(c,960,540);
             if(first==readback(960,540)) throw runtime_error("Moving the camera had no effect");
             scene.draw(spawn(0),960,540);
             if(first!=readback(960,540)) throw runtime_error("Spawn reset changed the frame");
             cout<<"PASS texture toggle, movement and spawn reset"<<endl;
+            c=spawn(0);
+            scene.draw(c,1280,720);
+            glFinish();
+            auto begin=SDL_GetPerformanceCounter();
+            constexpr int frames=120;
+            for(int frame=0;frame<frames;frame++) {
+                walker.move(1.f/60,180,0,frame==40);
+                c.eye=walker.eye();
+                c.yaw=.24f*sin(frame*.052f);
+                scene.draw(c,1280,720);
+                SDL_GL_SwapWindow(display.window);
+            }
+            glFinish();
+            double seconds=double(SDL_GetPerformanceCounter()-begin)/SDL_GetPerformanceFrequency();
+            cout<<frames<<" walking frames in "<<seconds<<" s, "<<frames/seconds
+                <<" fps (hidden 1280x720), end "<<c.eye[0]<<","<<c.eye[1]<<","<<c.eye[2]<<endl;
+            if(!walker.grounded() || c.eye[0]<1190 || c.eye[2]<180 || c.eye[2]>200)
+                throw runtime_error("Walking route failed");
             return 0;
         }
         fs::create_directories(argv[2]);
@@ -113,7 +175,7 @@ int main(int argc,char** argv) try {
         }
         return 0;
     }
-    bool textured=true;
+    bool textured=true,fly=false,jump=false;
     uint32_t before=SDL_GetTicks();
     for(;;) {
         SDL_Event e;
@@ -123,7 +185,13 @@ int main(int argc,char** argv) try {
                 auto key=e.key.keysym.sym;
                 if(key==SDLK_ESCAPE) return 0;
                 if(key>=SDLK_1 && key<=SDLK_4) c=spawn(key-SDLK_1);
-                if(key==SDLK_t) textured=!textured;
+                if(key==SDLK_t && !e.key.repeat) textured=!textured;
+                if(key==SDLK_SPACE && !e.key.repeat && !fly) jump=true;
+                if(key==SDLK_f && !e.key.repeat) {
+                    fly=!fly;
+                    if(!fly) c.eye=walker.eye();
+                    SDL_SetWindowTitle(display.window,fly?"BO3Z | Fly | F to resume walking":"BO3Z | Walk | F for free camera");
+                }
             }
             if(e.type==SDL_MOUSEMOTION) {
                 c.yaw-=.0025f*e.motion.xrel;
@@ -132,13 +200,20 @@ int main(int argc,char** argv) try {
         }
         uint32_t now=SDL_GetTicks();
         auto k=SDL_GetKeyboardState(nullptr);
-        float step=min(.1f,.001f*(now-before))*(k[SDL_SCANCODE_LSHIFT]?620:165);
+        float dt=min(.25f,.001f*(now-before));
+        float speed=k[SDL_SCANCODE_LSHIFT]?(fly?620:275):165;
         before=now;
-        float f=step*(k[SDL_SCANCODE_W]-k[SDL_SCANCODE_S]);
-        float d=step*(k[SDL_SCANCODE_D]-k[SDL_SCANCODE_A]);
-        c.eye[0]+=cos(c.yaw)*f+sin(c.yaw)*d;
-        c.eye[1]+=sin(c.yaw)*f-cos(c.yaw)*d;
-        c.eye[2]+=step*(k[SDL_SCANCODE_E]-k[SDL_SCANCODE_Q]);
+        float f=k[SDL_SCANCODE_W]-k[SDL_SCANCODE_S],d=k[SDL_SCANCODE_D]-k[SDL_SCANCODE_A];
+        float scale=speed/max(1.f,hypot(f,d));
+        float vx=scale*(cos(c.yaw)*f+sin(c.yaw)*d),vy=scale*(sin(c.yaw)*f-cos(c.yaw)*d);
+        if(fly) {
+            c.eye[0]+=dt*vx;c.eye[1]+=dt*vy;
+            c.eye[2]+=dt*speed*(k[SDL_SCANCODE_E]-k[SDL_SCANCODE_Q]);
+        } else {
+            walker.move(dt,vx,vy,jump);
+            c.eye=walker.eye();
+        }
+        jump=false;
         int w,h;
         SDL_GL_GetDrawableSize(display.window,&w,&h);
         if(w && h){scene.draw(c,w,h,textured);SDL_GL_SwapWindow(display.window);}

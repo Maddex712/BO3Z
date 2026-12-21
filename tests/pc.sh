@@ -14,6 +14,8 @@ g++ "${flags[@]}" native/probe.cpp "${link[@]}" -o "$out/t7probe"
 g++ "${flags[@]}" tests/steam.cpp "${link[@]}" -o "$out/steam-test"
 python3 -B tests/device.py --host "$out/t7probe"
 python3 -B tests/scripts.py "$out/steam-test"
+g++ "${flags[@]}" tests/walk.cpp native/walk.cpp -o "$out/walk-test"
+"$out/walk-test"
 if (($#)); then
     "$out/steam-test" "$@" | tee "$out/desktop.log"
     if [[ -n "${BO3Z_QEMU:-}" ]]; then

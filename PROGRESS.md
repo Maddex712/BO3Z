@@ -1,5 +1,20 @@
 # Progress log
 
+## 2026-12-20 • Walking the Shadows of Evil starting alley
+
+The PC viewer now starts on foot. A 120 Hz movement loop handles gravity, sliding, steps, jumps and head clearance. The loader reads 56,833 collision brushes and 467,002 points. It accepts 33,609 vertical prisms whose upper and lower outlines and bounds agree. The solid and player clip flags are inferred. The walker also checks triangles from the static map and selected props.
+
+Prop submeshes now use material references for their level of detail. The loader follows shared color slots when name matches agree and uses some approximate texture variants. The truck body fits inside its placement bounds but falls short of one edge. Allowing a contained mesh with sufficient extent on every axis restored it. The viewer loads 4,618 of 5,033 nearby placements and uploads 581 textures, up from 296. Of 3,785,632 drawable triangle instances, 2,165,530 have a texture binding. This count includes approximate matches and says nothing about the percentage of the screen covered.
+
+The renderer casts directional shadows and builds shadow maps for up to 12 lamps near spawn. It also uses ambient occlusion, material tints and alpha cutouts. The light colors and intensities are approximations. Original baked lighting, the sky, some storefronts, shared textures and effects remain unresolved.
+
+### PC verification
+
+- All four starts settled on the street, jumped and landed. The 16 walking routes checked the floor, progress down the alley, the south wall and a storefront. A separate diagonal approach checked sliding and stopping at the truck.
+- Synthetic tests covered a thin wall, sliding, step height, head clearance, jumping, landing and an unsupported edge. The guard at missing floors can block drops over 90 units. Sloped collision brushes and obstacles outside the starting neighborhood still need work.
+- Six GPU captures passed the image variation checks. The launcher verified texture toggling, walking and an identical frame after a spawn reset. A 120-frame walk and jump averaged 65.3 FPS at 1280 × 720 in a hidden WSLg window on an RTX 5090. This short sample measures the viewer only.
+- The desktop and emulated ARM64 runs matched on the geometry fingerprint and sample counts. All 218,992 package references across the ten installed Zombies maps resolved. All testing for this update ran on PC.
+
 ## 2026-12-20 • Shadows of Evil in world space
 
 **Status** — A free camera now renders the starting alley on PC. Work is limited to Zombies. The Android app remains the asset inspector.

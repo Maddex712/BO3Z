@@ -27,7 +27,7 @@ struct Region {
         if(a<b) memcpy(data.data()+a-base,chunk.data()+a-pos,b-a);
     }
     template<typename T> T get(size_t at) const {
-        check(at>=base && at-base<=data.size()-sizeof(T),"World read outside table");
+        check(data.size()>=sizeof(T) && at>=base && at-base<=data.size()-sizeof(T),"World read outside table");
         T x;
         memcpy(&x,data.data()+at-base,sizeof(x));
         return x;
@@ -60,7 +60,7 @@ vector<Vec> starts(string_view text) {
 using Images=unordered_map<string,unsigned>;
 // Some world materials carry their own image descriptors. Other slots point
 // outside the material, so keep name-based matches explicitly distinguishable.
-int inlineColor(const Region& r,size_t start,size_t limit,unsigned n,const Images& images) {
+int inlineColor(const Region& r,size_t start,size_t limit,unsigned n,const Images& images,uint64_t& alias) {
     if(n<1 || n>16) return -1;
     auto bytes=r.view();
     for(size_t p=start;p+32*n<=min(limit,start+65536);++p) {
@@ -75,7 +75,11 @@ int inlineColor(const Region& r,size_t start,size_t limit,unsigned n,const Image
         size_t q=p+32*n;
         for(i=0;i<n;i++) {
             size_t slot=p+i*32;
-            if(r.get<uint64_t>(r.base+slot)!=UINT64_MAX) continue;
+            auto ref=r.get<uint64_t>(r.base+slot);
+            if(ref!=UINT64_MAX) {
+                if(u32(slot+8)==0xa0ab1041) alias=ref;
+                continue;
+            }
             if(q+264>=limit) return -1;
             size_t pos=q+264;
             auto name=bytes.substr(pos,min<size_t>(192,limit-pos));
@@ -92,7 +96,64 @@ int inlineColor(const Region& r,size_t start,size_t limit,unsigned n,const Image
     return -1;
 }
 
-vector<Material> materials(const Region& r,const Catalog& catalog,unsigned count) {
+
+// Each model serializes one descriptor per LOD followed by a parallel
+// material-reference and float array. Aliases share geometry, not materials.
+vector<uint64_t> bindings(const Region& r,size_t p,size_t end,unsigned parts) {
+    unsigned lods=r.get<uint32_t>(p+64),which=lods>1?lods-2:0;
+    for(size_t q=p+392;q+lods*24<end;q++) {
+        if(!r.get<uint8_t>(q) || r.get<uint8_t>(q+1)) continue;
+        size_t skip=0,len=0;
+        for(unsigned j=0;j<lods;j++){
+            size_t s=q+j*24;
+            auto n=r.get<uint64_t>(s);
+            if(!n || n>128 || r.get<uint64_t>(s+8)!=UINT64_MAX ||
+               r.get<uint64_t>(s+16)!=UINT64_MAX) {len=0;break;}
+            if(j<which) skip+=12*n;
+            if(j==which) len=n;
+        }
+        size_t base=q+lods*24+skip;
+        if(len!=parts || base+len*8>end) continue;
+        vector<uint64_t> result;
+        for(size_t i=0;i<len;i++) result.push_back(r.get<uint64_t>(base+8*i));
+        return result;
+    }
+    return {};
+}
+
+void colorConstants(Material& m,const Region& r,size_t start) {
+    if(start+288>r.data.size()) return;
+    // Two observed constant layouts. Skip non-color entries like UV scales.
+    Vec tint=r.get<Vec>(r.base+start+232);
+    if(tint[0]==1 && tint[1]==2) tint=r.get<Vec>(r.base+start+264);
+    for(auto v:tint) if(!isfinite(v) || v<0 || v>1) return;
+    if(max({tint[0],tint[1],tint[2]})<.003f) return;
+    for(int j=0;j<3;j++) m.tint[j]=sqrt(max(.009f,tint[j]));
+}
+
+void namedImage(Material& m,const Images& images) {
+    string name=m.name;
+    for(int i=0;i<5;i++) {
+        for(auto prefix:{"i_","i_mtl_"}) {
+            string candidate=prefix+name+"_c";
+            auto it=images.find(candidate);
+            if(it==images.end() && candidate.starts_with("i_mtl_")) {
+                swap(candidate[3],candidate[4]);
+                it=images.find(candidate);
+            }
+            if(it!=images.end()) {
+                m.image=it->second;
+                m.match=i?Match::variant:Match::name;
+                return;
+            }
+        }
+        auto p=name.rfind('_');
+        if(p==string::npos || p<12) return;
+        name.resize(p);
+    }
+}
+
+vector<Material> materials(const Region& r,const Catalog& catalog,unsigned count,vector<uint64_t>& aliases) {
     Images images;
     for(unsigned i=0;i<count;++i) {
         auto& name=catalog.imageName(i);
@@ -117,8 +178,10 @@ vector<Material> materials(const Region& r,const Catalog& catalog,unsigned count
         auto has=[&](string_view s){return m.name.find(s)!=string::npos;};
         m.overlay=uint8_t(data[at-45])==5 || has("decal") || has("_blend");
         m.hidden=has("shadowcaster") || has("nodraw") || has("skybox") || has("invisible");
+        uint64_t alias=0;
         m.image=inlineColor(r,end+1,i+1<offsets.size()?offsets[i+1]:data.size(),
-                            uint8_t(data[at-48]),images);
+                            uint8_t(data[at-48]),images,alias);
+        aliases.push_back(alias);
         if(m.image>=0) m.match=Match::slot;
         auto attempt=[&](const string& base,Match kind) {
             if(m.image>=0) return;
@@ -139,9 +202,72 @@ vector<Material> materials(const Region& r,const Catalog& catalog,unsigned count
                 attempt(base,Match::variant);
             }
         }
+        if(m.image<0) namedImage(m,images);
+        if(m.image<0 || has("signage")) colorConstants(m,r,end+1);
         out.push_back(std::move(m));
     }
     return out;
+}
+
+
+// ClipMap brush points are serialized in their own stream. Accept vertical
+// prisms only when the upper and lower footprints match the recorded bounds.
+constexpr size_t brushVerts=0x1dc67856,brushTable=0x1e31779e,brushEnd=0x1e92980e;
+vector<Vec> rim(vector<Vec> pts) {
+    sort(pts.begin(),pts.end());
+    pts.erase(unique(pts.begin(),pts.end()),pts.end());
+    if(pts.size()<3) return {};
+    vector<Vec> out;
+    for(int pass=0;pass<2;pass++) {
+        size_t base=out.size();
+        for(auto& p:pts) {
+            while(out.size()>=base+2) {
+                Vec a=out[out.size()-2],b=out.back();
+                if((b[0]-a[0])*(p[1]-a[1])>(b[1]-a[1])*(p[0]-a[0])) break;
+                out.pop_back();
+            }
+            out.push_back(p);
+        }
+        out.pop_back();
+        reverse(pts.begin(),pts.end());
+    }
+    return out;
+}
+void loadBrushes(World& w,const Region& r) {
+    size_t first=0;
+    for(size_t p=brushTable;p<brushEnd;p+=112) {
+        size_t n=r.get<uint32_t>(p+88);
+        check(n<=467002-first && r.get<uint64_t>(p+96)==0x5000000013c01539ull+12*first,
+              "Invalid brush point range");
+        size_t start=brushVerts+first*12;
+        first+=n;
+        // Observed solid and player clip bits in this zone.
+        if(!(r.get<uint32_t>(p+12)&0x10001) || n<6 || n>64) continue;
+        Vec lo=r.get<Vec>(p),hi=r.get<Vec>(p+16);
+        if(!(hi[2]-lo[2]>.2f)) continue;
+        vector<Vec> bottom,top;
+        Vec a=hi,b=lo;
+        for(size_t j=0;j<n;j++) {
+            Vec v=r.get<Vec>(start+j*12);
+            for(int k=0;k<3;k++) {
+                check(isfinite(v[k]) && abs(v[k])<100000,"Invalid brush coordinate");
+                a[k]=min(a[k],v[k]);b[k]=max(b[k],v[k]);
+            }
+            bool low=abs(v[2]-lo[2])<.05f,high=abs(v[2]-hi[2])<.05f;
+            if(!low && !high) break;
+            v[2]=lo[2];
+            (low?bottom:top).push_back(v);
+        }
+        if(bottom.size()+top.size()!=n) continue;
+        auto lower=rim(std::move(bottom)),upper=rim(std::move(top));
+        if(lower.size()<3 || lower.size()!=upper.size()) continue;
+        bool valid=true;
+        for(int k=0;k<3;k++) valid&=abs(a[k]-lo[k])<.05f && abs(b[k]-hi[k])<.05f;
+        for(size_t i=0;i<lower.size();i++) for(int k=0;k<2;k++)
+            valid&=abs(lower[i][k]-upper[i][k])<.05f;
+        if(valid) w.brushes.push_back({lo,hi,std::move(lower)});
+    }
+    check(first==467002,"Incomplete brush point table");
 }
 
 // Model descriptors in the map-specific portion of the T7 asset directory.
@@ -153,6 +279,7 @@ constexpr unsigned placementCount=63672;
 struct Prop {
     unsigned first,count,material;
     Vec lo,hi;
+    vector<unsigned> counts;
 };
 float halfFloat(uint16_t bits) {
     int e=(bits>>10)&31;
@@ -187,12 +314,14 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
     Region payload{0,0};
     payload.data=std::move(packed);
     vector<uint32_t> indices;
+    vector<unsigned> counts;
     unsigned base=w.vertices.size();
     for(unsigned i=0;i<parts;++i) {
         size_t q=section+i*96;
         unsigned verts=r.get<uint16_t>(q+4),num=3*r.get<uint16_t>(q+6);
         unsigned v=r.get<uint32_t>(q+8),first=r.get<uint32_t>(q+12);
         if(first!=indices.size() || num>count-first || v>=n || verts>n-v) return {};
+        counts.push_back(num);
         for(unsigned j=0;j<num;j++) {
             unsigned x=payload.get<uint16_t>((first+j)*2);
             if(x>=verts) return {};
@@ -201,7 +330,7 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
     }
     if(indices.size()!=count || w.vertices.size()+n>4000000) return {};
     Prop prop{unsigned(w.indices.size()),count,unsigned(w.materials.size()),
-              {1e6f,1e6f,1e6f},{-1e6f,-1e6f,-1e6f}};
+              {1e6f,1e6f,1e6f},{-1e6f,-1e6f,-1e6f},std::move(counts)};
     vector<WorldVertex> points(n);
     for(unsigned i=0;i<n;i++) {
         auto& v=points[i];
@@ -229,7 +358,7 @@ Prop decodeProp(World& w,const Region& r,size_t p,const Catalog& catalog,const I
 }
 
 void placeProps(World& w,const Region& dir,const Region& models,const Region& placements,
-                const Catalog& packages,unsigned imageCount) {
+                const Catalog& packages,unsigned imageCount,vector<uint64_t>& aliases) {
     vector<size_t> headers;
     auto bytes=models.view();
     auto marker=[&](size_t at){return uint8_t(bytes[at])==0xff || bytes[at]==0x50;};
@@ -271,6 +400,53 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
             packages.imagePixels(i)>packages.imagePixels(it->second)) it->second=i;
     }
     map<size_t,Prop> cache;
+    map<uint64_t,unsigned> materialIds;
+    for(size_t i=1;i<headers.size();++i) {
+        vector<unsigned> ids;
+        for(unsigned n=slots[i-1]+1;n<slots[i];n++) if(type(n)==6) ids.push_back(n);
+        if(ids.empty()) continue;
+        size_t end=headers[i]-modelStart;
+        vector<size_t> names;
+        auto segment=bytes.substr(0,end);
+        for(size_t q=headers[i-1]-modelStart+392;(q=segment.find("mc/",q))!=string_view::npos;q+=3){
+            size_t j=q+3;
+            while(j<end && j-q<=153 && segment[j]>=32 && segment[j]<=126) ++j;
+            if(j-q>=6 && j<end && !segment[j]) names.push_back(q);
+        }
+        if(names.size()!=ids.size()) continue;
+        for(size_t j=0;j<ids.size();j++) {
+            size_t q=names[j],stop=segment.find('\0',q)+1;
+            Material m;
+            m.name=segment.substr(q+3,stop-q-4);
+            uint64_t alias=0;
+            m.image=inlineColor(models,stop,j+1<names.size()?names[j+1]:end,
+                                uint8_t(segment[q-48]),images,alias);
+            if(m.image>=0) m.match=Match::slot;
+            else namedImage(m,images);
+            if(m.image<0 || m.name.find("signage")!=string::npos) colorConstants(m,models,stop);
+            materialIds[assetBase+16*ids[j]]=w.materials.size();
+            aliases.push_back(alias);
+            w.materials.push_back(std::move(m));
+        }
+    }
+    // Only propagate a direct name match to the same shared slot when
+    // all direct candidates agree. A variant guess must never propagate.
+    map<uint64_t,int> shared;
+    for(size_t i=0;i<aliases.size();i++) {
+        auto& m=w.materials[i];
+        if(!aliases[i] || m.match!=Match::name) continue;
+        auto [it,added]=shared.emplace(aliases[i],m.image);
+        if(!added && it->second!=m.image) it->second=-1;
+    }
+    for(size_t i=0;i<aliases.size();i++) {
+        auto& m=w.materials[i];
+        auto found=shared.find(aliases[i]);
+        if(m.image<0 && found!=shared.end() && found->second>=0) {
+            m.image=found->second;
+            m.match=Match::variant;
+        }
+    }
+    map<uint64_t,vector<unsigned>> parts;
     w.transforms.push_back({{0,0,0},{1,0,0},{0,1,0},{0,0,1}});
     for(unsigned i=0;i<placementCount;i++) {
         size_t p=finish+152*i;
@@ -309,10 +485,36 @@ void placeProps(World& w,const Region& dir,const Region& models,const Region& pl
                 b+=max(g.lo[k]*axis,g.hi[k]*axis);
             }
             float tolerance=5+.2f*(hi[j]-lo[j]);
-            valid&=isfinite(a) && isfinite(b) && abs(a-lo[j])<=tolerance && abs(b-hi[j])<=tolerance;
+            // The conservative placement box can also enclose detachable
+            // parts. A body LOD may occupy less space along one axis.
+            float extent=hi[j]-lo[j],margin=2.f+.03f*extent;
+            bool contained=a>=lo[j]-margin && b<=hi[j]+margin && b-a>=.60f*extent;
+            bool close=abs(a-lo[j])<=tolerance && abs(b-hi[j])<=tolerance;
+            valid&=isfinite(a) && isfinite(b) && (close || contained);
         }
         if(!valid) continue;
-        w.surfaces.push_back({lo,hi,g.first,g.count,g.material,unsigned(w.transforms.size())});
+        auto [group,create]=parts.try_emplace(ref->first);
+        if(create) {
+            size_t j=lower_bound(slots.begin(),slots.end(),(ref->first-assetBase)/16)-slots.begin();
+            if(j+1<headers.size()){
+                auto keys=bindings(models,headers[j],headers[j+1],g.counts.size());
+                for(auto key:keys) {
+                    auto id=materialIds.find(key);
+                    group->second.push_back(id==materialIds.end()?g.material:id->second);
+                }
+            }
+        }
+        auto& list=group->second;
+        if(list.empty()) w.surfaces.push_back({lo,hi,g.first,g.count,g.material,unsigned(w.transforms.size())});
+        else {
+            unsigned start=g.first;
+            for(size_t n=0;n<list.size();n++){
+                unsigned id=list[n];
+                if(w.materials[id].image<0 && w.materials[g.material].image>=0) id=g.material;
+                w.surfaces.push_back({lo,hi,start,g.counts[n],id,unsigned(w.transforms.size()),g.material});
+                start+=g.counts[n];
+            }
+        }
         w.transforms.push_back(t);
         ++w.placed;
     }
@@ -323,9 +525,10 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     Region entities(entity,entity+1300000),metadata(mats,header+1024),mesh(xyz,finish);
     Region dir(directoryStart,directoryStart+44967*16),models(modelStart,lastModel+392),
            placements(finish,finish+placementCount*152);
+    Region clip(brushVerts,brushEnd);
     size_t pos=0;
     streamPatch(fd,[&](span<const uint8_t> part){
-        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements}) r->read(pos,part);
+        for(auto r:{&entities,&metadata,&mesh,&dir,&models,&placements,&clip}) r->read(pos,part);
         pos+=part.size();
     });
     check(pos==0x1fae38fc,"Unsupported zm_zod fastfile size");
@@ -336,7 +539,8 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
           mesh.get<uint32_t>(elements+indices*2+56)==fixed,"Unsupported zm_zod geometry layout");
     World world;
     world.spawns=starts(entities.view());
-    world.materials=materials(metadata,packages,imageCount);
+    vector<uint64_t> aliases;
+    world.materials=materials(metadata,packages,imageCount,aliases);
     world.vertices.resize(vertices);
     for(unsigned i=0;i<vertices;i++) {
         auto& v=world.vertices[i];
@@ -384,7 +588,8 @@ World loadZod(int fd,const Catalog& packages,unsigned imageCount) {
     world.fixedSurfaces=world.surfaces.size();
     mesh.data.clear();
     mesh.data.shrink_to_fit();
-    placeProps(world,dir,models,placements,packages,imageCount);
+    placeProps(world,dir,models,placements,packages,imageCount,aliases);
+    loadBrushes(world,clip);
     return world;
 }
 }

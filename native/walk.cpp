@@ -1,0 +1,205 @@
+#include "walk.h"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <unordered_map>
+
+namespace t7 {
+namespace {
+using namespace std;
+constexpr float radius=14, height=70, step=16, gravity=800, tick=1.f/120;
+struct Triangle { Vec a,b,c; };
+Vec sub(Vec a,Vec b) {return {a[0]-b[0],a[1]-b[1],a[2]-b[2]};}
+float det(Vec a,Vec b) {return a[0]*b[1]-a[1]*b[0];}
+float square(float x){return x*x;}
+int cell(float x) {return int(floor(x/64));}
+uint64_t key(int x,int y) {return (uint64_t(uint32_t(x))<<32)|uint32_t(y);}
+bool solid(const Material& m) {
+    if(m.overlay || m.hidden) return false;
+    for(auto tag:{"decal","foliage","newspaper","grass_","puddle","raindrops","wire_","cable_","fxanim"})
+        if(m.name.find(tag)!=string::npos) return false;
+    return true;
+}
+// Clip the triangle to the player's vertical span before projecting its edges.
+// This leaves head clearance below arches and permits stepping over low risers.
+int clip(const Vec* in,int n,Vec* out,float plane,bool above) {
+    int count=0;
+    for(int i=0;i<n;i++) {
+        Vec a=in[i],b=in[(i+1)%n];
+        bool ia=above?a[2]>=plane:a[2]<=plane;
+        bool ib=above?b[2]>=plane:b[2]<=plane;
+        if(ia) out[count++]=a;
+        if(ia!=ib) {
+            float t=(plane-a[2])/(b[2]-a[2]);
+            out[count++]={a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,plane};
+        }
+    }
+    return count;
+}
+struct Ref {unsigned index,transform;};
+struct Contact {Triangle tri;bool flat;};
+}
+struct Walker::Impl {
+    const World& w;
+    unordered_map<uint64_t,vector<Ref>> grid;
+    vector<Ref> wide;
+    vector<Triangle> brushFaces;
+    vector<Contact> local;
+    Vec pos{},spawn{},anchor{};
+    float vz=0,remainder=0;
+    bool grounded=false,cache=false;
+    Vec vertex(unsigned i,unsigned transform) const {
+        auto p=w.vertices[w.indices[i]].position;
+        if(!transform) return p;
+        const auto& m=w.transforms[transform];
+        Vec r=m.origin;
+        for(int j=0;j<3;j++) r[j]+=m.x[j]*p[0]+m.y[j]*p[1]+m.z[j]*p[2];
+        return r;
+    }
+    Triangle triangle(Ref ref) const {
+        auto [i,t]=ref;
+        if(t==~0u) return brushFaces[i];
+        return {vertex(i,t),vertex(i+1,t),vertex(i+2,t)};
+    }
+    explicit Impl(const World& world):w(world) {
+        auto insert=[&](Ref r){
+                auto [a,b,c]=triangle(r);
+                int x0=cell(min({a[0],b[0],c[0]})-32),x1=cell(max({a[0],b[0],c[0]})+32);
+                int y0=cell(min({a[1],b[1],c[1]})-32),y1=cell(max({a[1],b[1],c[1]})+32);
+                if((x1-x0+1)*(y1-y0+1)>100) {wide.push_back(r);return;}
+                for(int x=x0;x<=x1;x++) for(int y=y0;y<=y1;y++) grid[key(x,y)].push_back(r);
+        };
+        for(auto& s:w.surfaces) {
+            if(!solid(w.materials.at(s.object==~0u?s.material:s.object))) continue;
+            for(unsigned i=s.first;i<s.first+s.count;i+=3) insert({i,s.transform});
+        }
+        auto face=[&](Vec a,Vec b,Vec c) {
+            brushFaces.push_back({a,b,c});
+            insert({unsigned(brushFaces.size()-1),~0u});
+        };
+        for(auto& brush:w.brushes) {
+            auto& r=brush.rim;
+            auto top=[&](Vec v){v[2]=brush.hi[2];return v;};
+            for(size_t i=0;i<r.size();i++) {
+                Vec a=r[i],b=r[(i+1)%r.size()];
+                face(a,b,top(a));face(b,top(a),top(b));
+                if(i>0 && i+1<r.size()) {
+                    face(r[0],a,b);face(top(r[0]),top(a),top(b));
+                }
+            }
+        }
+    }
+    void refresh() {
+        if(cache && abs(pos[0]-anchor[0])<12 && abs(pos[1]-anchor[1])<12 &&
+           abs(pos[2]-anchor[2])<32) return;
+        local.clear();
+        anchor=pos;
+        cache=true;
+        auto add=[&](Ref ref){
+            auto [a,b,c]=triangle(ref);
+            if(min({a[2],b[2],c[2]})>pos[2]+115 || max({a[2],b[2],c[2]})<pos[2]-90) return;
+            for(int j=0;j<2;j++)
+                if(min({a[j],b[j],c[j]})>pos[j]+32 || max({a[j],b[j],c[j]})<pos[j]-32) return;
+            auto u=sub(b,a),v=sub(c,a);
+            float nz=det(u,v),nx=u[1]*v[2]-u[2]*v[1],ny=u[2]*v[0]-u[0]*v[2];
+            if(square(nx)+square(ny)+square(nz)<1e-10f) return;
+            local.push_back({{a,b,c},square(nz)>=square(nx)+square(ny)});
+        };
+        auto it=grid.find(key(cell(pos[0]),cell(pos[1])));
+        if(it!=grid.end()) for(auto ref:it->second) add(ref);
+        for(auto ref:wide) add(ref);
+    }
+    // Sample the footprint, not just its center, at ledges and stair edges.
+    float level(Vec p,float lo,float hi,bool down) const {
+        float best=down?-1e6f:1e6f;
+        for(auto& contact:local) {
+            if(!contact.flat) continue;
+            const auto& [a,b,c]=contact.tri;
+            if(max({a[2],b[2],c[2]})<lo || min({a[2],b[2],c[2]})>hi) continue;
+            auto u=sub(b,a),v=sub(c,a);
+            float determinant=det(u,v);
+            for(auto offset: {Vec{},Vec{9,0,0},Vec{-9,0,0},Vec{0,9,0},Vec{0,-9,0}}) {
+                auto q=sub(sub(p,offset),a);
+                float s=det(q,v)/determinant,t=det(u,q)/determinant;
+                if(s<-.0001f || t<-.0001f || s+t>1.0001f) continue;
+                float z=a[2]+s*u[2]+t*v[2];
+                if(z>=lo && z<=hi) best=down?max(z,best):min(z,best);
+            }
+        }
+        return best;
+    }
+    void slide(Vec& p,float bottom) const {
+        for(int pass=0;pass<5;pass++) {
+            float best=radius*radius,dx=0,dy=0;
+            for(auto& contact:local) {
+                if(contact.flat) continue;
+                auto& [a,b,c]=contact.tri;
+                if(max({a[2],b[2],c[2]})<bottom || min({a[2],b[2],c[2]})>p[2]+height) continue;
+                Vec tri[3]={a,b,c},tmp[6],poly[6];
+                int count=clip(tri,3,tmp,bottom,true);
+                count=clip(tmp,count,poly,p[2]+height,false);
+                for(int i=0;i<count;i++) {
+                    Vec v=sub(poly[(i+1)%count],poly[i]),q=sub(p,poly[i]);
+                    float t=clamp((v[0]*q[0]+v[1]*q[1])/max(1e-9f,square(v[0])+square(v[1])),0.f,1.f);
+                    float x=q[0]-v[0]*t,y=q[1]-v[1]*t,d=square(x)+square(y);
+                    if(d<best && d>1e-10f) {best=d;dx=x;dy=y;}
+                }
+            }
+            if(best>=radius*radius) break;
+            float adjust=(radius+.001f)/sqrt(best)-1;
+            p[0]+=dx*adjust;p[1]+=dy*adjust;
+        }
+    }
+    void reset(Vec start) {
+        pos=spawn=start;
+        cache=false;
+        refresh();
+        float floorZ=level(pos,pos[2]-64,pos[2]+2,true);
+        if(floorZ<-99999) throw runtime_error("No walkable floor under spawn");
+        pos[2]=floorZ;
+        grounded=true;
+        vz=0;remainder=0;
+    }
+    void advance(float vx,float vy) {
+        refresh();
+        Vec next=pos;
+        next[0]+=vx*tick;next[1]+=vy*tick;
+        float lift=grounded?step:0;
+        slide(next,pos[2]+lift+.05f);
+        if(abs(next[0]-pos[0])>6 || abs(next[1]-pos[1])>6) next=pos;
+        // Some storefronts end at a gap in the render mesh. Keep an unsupported
+        // step from taking the player into the void, allowing motion along it.
+        auto support=[&](Vec q){return level(q,pos[2]-90,pos[2]+lift+.05f,true)>-1e5f;};
+        if(!support(next)) {
+            Vec x{next[0],pos[1],pos[2]},y{pos[0],next[1],pos[2]};
+            next=support(x)?x:(support(y)?y:pos);
+        }
+        float ceiling=level(next,pos[2]+height-.05f,pos[2]+height+step+5,false);
+        float floorZ=level(next,pos[2]-32,pos[2]+lift+.05f,true);
+        if(floorZ+height>ceiling) {next=pos;floorZ=pos[2];}
+        vz=max(-750.f,vz-gravity*tick);
+        float z=pos[2]+vz*tick;
+        if(z+height>ceiling) {z=ceiling-height;vz=min(vz,0.f);}
+        if(vz<=0 && z<=floorZ+(grounded?step:0)) {
+            z=floorZ;grounded=true;vz=0;
+        } else grounded=false;
+        next[2]=z;
+        pos=next;
+        if(pos[2]<spawn[2]-1200) reset(spawn);
+    }
+};
+Walker::Walker(const World& w):impl(make_unique<Impl>(w)){reset(w.spawns.at(0));}
+Walker::~Walker()=default;
+void Walker::reset(Vec p){impl->reset(p);}
+Vec Walker::feet() const{return impl->pos;}
+Vec Walker::eye() const{auto p=feet();p[2]+=60;return p;}
+bool Walker::grounded() const{return impl->grounded;}
+void Walker::move(float seconds,float vx,float vy,bool jump) {
+    if(jump && impl->grounded){impl->vz=255;impl->grounded=false;}
+    impl->remainder+=clamp(seconds,0.f,.25f);
+    while(impl->remainder>=tick) {
+        impl->remainder-=tick;
+        impl->advance(clamp(vx,-330.f,330.f),clamp(vy,-330.f,330.f));
+    }
+}
+}
