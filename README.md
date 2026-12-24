@@ -8,6 +8,27 @@ The Footlight and Waterfront rituals are unfinished. Pack-a-Punch, the Mystery B
 
 [Download source](https://github.com/Maddex712/BO3Z/archive/refs/heads/main.zip) · [Build guide](TESTING.md) · [Controls](#controls) · [First match](#first-match)
 
+## Current work: the original game on Android
+
+*December 23, 2026.* Work on the prototype below is paused. The focus is now a static recompilation: the Mac version of Black Ops III from the owner's Steam copy is converted ahead of time into native code, and the parts that belong to macOS are replaced with Android ones. It builds on the MIT-licensed bo3mac project and uses DXVK for graphics.
+
+**Working in an Android emulator on a PC (x86-64 build)**
+
+- Nacht der Untoten starts from the game's own menus with a controller.
+- A test player without cheats shot zombies, bought a wall weapon, rebuilt a window, reached round 2 and died. The game then returned to the lobby.
+- Menus, movies, lighting and the HUD are drawn at 1920x1080. Sound reaches Android without dropouts, but nobody has judged it by ear.
+- One session ran for 16 minutes until a testing mistake stopped the emulator.
+
+**Built, but not proven**
+
+- The ARM64 engine plays the same Nacht route in a processor emulator without a picture. The ARM64 app has not run on a handheld yet, so speed, memory use and graphics on the AYN Thor are unknown.
+- Memory use grows during play in the emulator. Most of what could be traced belongs to the emulator's graphics driver. The rest is unexplained.
+- Rounds after 2, the Mystery Box, power-ups and other maps are untested.
+
+**Next:** a settings page for display, graphics and driver options, then the first run on the Thor.
+
+There is nothing to download for this version. The converted engine is made from the game's own program, so neither it nor any game file is in this repository. Everything from here on describes the earlier prototype, whose source is in this repository.
+
 ## What you need
 
 - The English Steam version of Black Ops III with Zombies installed. The loader supports build `24784313`. Other revisions may fail to load.
