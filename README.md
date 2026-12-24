@@ -10,22 +10,40 @@ The Footlight and Waterfront rituals are unfinished. Pack-a-Punch, the Mystery B
 
 ## Current work: the original game on Android
 
-*December 23, 2026.* Work on the prototype below is paused. The focus is now a static recompilation: the Mac version of Black Ops III from the owner's Steam copy is converted ahead of time into native code, and the parts that belong to macOS are replaced with Android ones. It builds on the MIT-licensed bo3mac project and uses DXVK for graphics.
+*December 24, 2026.* Work on the prototype below is paused. The focus is now a static recompilation: the Mac version of Black Ops III from the owner's Steam copy is converted ahead of time into native ARM64 code, and the parts that belong to macOS are replaced with Android ones. It builds on the MIT-licensed bo3mac project and uses DXVK for graphics. The app is called Open Ops 3.
 
-**Working in an Android emulator on a PC (x86-64 build)**
+**Running on the AYN Thor**
 
-- Nacht der Untoten starts from the game's own menus with a controller.
-- A test player without cheats shot zombies, bought a wall weapon, rebuilt a window, reached round 2 and died. The game then returned to the lobby.
-- Menus, movies, lighting and the HUD are drawn at 1920x1080. Sound reaches Android without dropouts, but nobody has judged it by ear.
-- One session ran for 16 minutes until a testing mistake stopped the emulator.
+- All ten zombies maps in the owner's copy load from the game's own menus and play with correct colors: Shadows of Evil, Der Eisendrache, Nacht der Untoten, Verrückt, Shi No Numa, Kino der Toten, Ascension, Shangri-La, Moon and Origins.
+- Frame rates at 1920x1080 output with the 3D scene at 80 % (1536x864), limited to 60, standing still with zombies attacking, after the first minute or two:
 
-**Built, but not proven**
+| Map | Frames per second |
+| --- | --- |
+| Nacht der Untoten | about 60 |
+| Ascension | about 60 |
+| Kino der Toten | 54 to 55 |
+| Moon | 50 to 53 |
+| Verrückt | 47 to 55, dips to 38 |
+| Der Eisendrache | 45 to 48 |
+| Shi No Numa | 40 to 51 |
+| Origins | 38 to 46 |
+| Shangri-La | 36 to 44 |
+| Shadows of Evil | 32 to 43 |
 
-- The ARM64 engine plays the same Nacht route in a processor emulator without a picture. The ARM64 app has not run on a handheld yet, so speed, memory use and graphics on the AYN Thor are unknown.
-- Memory use grows during play in the emulator. Most of what could be traced belongs to the emulator's graphics driver. The rest is unexplained.
-- Rounds after 2, the Mystery Box, power-ups and other maps are untested.
+- Every map is slower right after it starts, 22 to 34 on the big ones, and a hot device slows down further.
+- The big maps are limited by the processor, not the graphics chip. That is the next speed work.
 
-**Next:** a settings page for display, graphics and driver options, then the first run on the Thor.
+**First run on the AYN Odin 3**
+
+- Kino der Toten starts and draws correctly. It ran at 104 to 108 frames per second over half a minute with the frame rate limit raised. No other map has been tried there yet.
+- The Turnip graphics driver needed a small fix, because this device describes its screen buffers in a newer way.
+
+**In the app**
+
+- Setup for the owner's game files, and options for display, graphics, driver, controls and sound.
+- A Steam page that signs in by QR code and fetches owned maps and Workshop items. It is built and passes its tests on a PC, but nobody has signed in with it yet.
+
+**Not tested yet:** long sessions, high rounds, running through whole maps, playing with other people, and sound judged by ear on every map.
 
 There is nothing to download for this version. The converted engine is made from the game's own program, so neither it nor any game file is in this repository. Everything from here on describes the earlier prototype, whose source is in this repository.
 
