@@ -1,55 +1,43 @@
 # Open Ops 3
 
-Open Ops 3 runs the original *Call of Duty: Black Ops III* Zombies on ARM64 Android using files from your own Steam copy. The app opens the original Zombies menus and supports solo play on the AYN Odin 3 and AYN Thor.
+**[Download Open Ops 3 v0.3.2 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.3.2/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.3.2) · [Setup](#setup)
 
-**[Open Ops 3 0.3](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.3)** · Download **OpenOps3.apk** under Assets on the release page. GitHub’s source archives contain the separate BO3Z prototype.
+Play solo *Call of Duty: Black Ops III* Zombies on ARM64 Android using your own Steam files. Open Ops 3 runs the original Zombies menus and solo matches on handhelds including the AYN Odin 3 and AYN Thor.
 
-## What’s playable
+## Setup
 
-Ten maps have loaded into solo gameplay on the Thor: Shadows of Evil, Der Eisendrache, Nacht der Untoten, Verrückt, Shi No Numa, Kino der Toten, Ascension, Shangri-La, Moon and Origins. Kino der Toten reached over 100 FPS in a short Odin 3 run with the frame-rate limit raised. Performance varies by map and device, and heavier maps can fall below 60 FPS on the Thor.
+You’ll need Android 10 or later, an ARM64 device, a controller and about 30 GB of free space for one map. Allow more space for additional maps. The APK includes no game files.
 
-The launcher gives you direct access to Play, Game files, Options, and Maps and Workshop. Graphics settings and the active driver are visible before launch. Open Ops 3 focuses on solo Zombies. Workshop item compatibility varies.
+1. Install **OpenOps3.apk**. Open **Game files** and choose `CoDBlkOps3_Exe` from your Mac Steam copy.
+2. Choose the `zone` folder from your Windows Steam installation and select the Zombies maps you own. The `video` folder is optional.
+3. On Odin 3 and Thor, open **Options → Driver** and select the included Turnip build for Adreno 7xx and 8xx.
+4. Select **Play**, then choose Zombies and a map. In the launcher, use the **D-pad** to move, **A** to select, **B** to go back and **Start** to launch from Home.
 
-## Latest launcher improvements
+## Updating
 
-- **Storage management:** View storage usage, available space and game-file categories.
-- **Per-map graphics presets:** Configure graphics settings independently for each map. Resolution and FPS limits remain global.
-- **Controller remapping:** Customize button assignments, swap triggers and restore defaults.
-- **Save management:** Back up, restore and undo save changes.
-- **Game file verification and repair:** Verify installed game files and access repair tools.
-- **Direct-launch shortcut:** Launch directly from the Android home screen.
+**Coming from v0.3?** Close the game and install the APK above over your current copy. Keep Open Ops 3 installed to preserve your files, settings and saves.
 
-The animated OPIII background remains throughout the launcher.
+For future releases, select **Update app** below **Maps and Workshop** or on the initial setup screen. The launcher shows the new version and download size. Choose **Download** and allow installs from Open Ops 3 if Android asks. The launcher checks the APK and its signing certificate before Android prompts you to install it.
 
-### Testing status
+## Maps and Workshop
 
-- All 29 host tests passed.
-- Launcher screenshots use simulated game data.
-- The rebuilt private APK still requires handheld testing.
-- Multiplayer and Workshop compatibility remain unverified.
-- No public APK is available.
+Solo maps include Shadows of Evil, Der Eisendrache, Nacht der Untoten, Verrückt, Shi No Numa, Kino der Toten, Ascension, Shangri-La, Moon and Origins. Performance varies by map and device. Heavier maps can fall below 60 FPS on the Thor.
+
+Open **Maps and Workshop** and sign in to Steam to browse maps and mods. If your licence shows **Unconfirmed**, you can still search and open item pages. Select **Check Steam licence again** to retry. Steam must confirm ownership before you can subscribe or download. Restart the game after installing a map. Workshop compatibility varies by item.
 
 ## Launcher options
 
 | Where | What you can do |
 | --- | --- |
 | **Options → Display** | Set the animated OPIII background to Moving, Still, or Plain. Add a **Play OPIII** shortcut on supported Android launchers. |
-| **Maps and Workshop** | Sign in to Steam to browse, subscribe to, and download Zombies maps and mods. Restart the game after installing a map. |
 | **Options → Driver** | Browse driver releases and download a ZIP from GitHub. Select it after download. |
 | **Options → Maps** | Choose a graphics preset for each installed Zombies map. Frame rate, 3D resolution, and settings that require a restart remain global. |
 | **Options → Controls** | Swap gamepad buttons in pairs and exchange the left and right triggers. |
 | **Options → Saves** | Export local player data to a ZIP, restore a backup, or undo the last restore. |
 | **Options → Storage** | See disk usage by category and map. Check listed game files and repair them with verified replacements from your own copy. |
 
-## Setup
-
-1. Use an ARM64 device running Android 10 or later. Plan for about 30 GB of free storage to start with one map, and more for additional maps.
-2. Under **Game files**, choose `CoDBlkOps3_Exe` from your Mac Steam copy. Choose the Windows Steam installation’s `zone` folder, then select the Zombies maps you own and want to copy. The `video` folder is optional.
-3. On Odin 3 and Thor, select the compatible Turnip build under **Options → Driver**. If you already have the matching driver ZIP, you can import it there.
-4. Select **Play**, then choose Zombies and your map from the game menu. In the launcher, use the D-pad to move, **A** to select, **B** to go back, and **Start** to launch from Home.
-
 If a map is missing, check **Game files** for imports and **Options → Storage** for verification and repair. If the game stops, the launcher can show the last error and **Options → Advanced** has the log.
 
 ## BO3Z source
 
-This repository contains the standalone Shadows of Evil prototype for Android and Linux. Its controls, file requirements and build steps are documented separately. [Prototype guide](https://github.com/Maddex712/Open-Ops-3/blob/b55bf0cfa514c372b6534b86b828161d019cfc50/README.md#what-you-need) · [Developer build guide](TESTING.md)
+GitHub’s source archives contain the separate Shadows of Evil prototype for Android and Linux. For the Android launcher, download **OpenOps3.apk** above. Its controls, file requirements and build steps are documented separately. [Prototype guide](https://github.com/Maddex712/Open-Ops-3/blob/b55bf0cfa514c372b6534b86b828161d019cfc50/README.md#what-you-need) · [Developer build guide](TESTING.md)
