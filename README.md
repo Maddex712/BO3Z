@@ -1,14 +1,14 @@
 # Open Ops 3
 
-Open Ops 3 runs the original *Call of Duty: Black Ops III* Zombies on ARM64 Android using files from your own Steam copy. The preview opens the original Zombies menus and supports solo play on the AYN Odin 3 and AYN Thor.
+Open Ops 3 runs the original *Call of Duty: Black Ops III* Zombies on ARM64 Android using files from your own Steam copy. The app opens the original Zombies menus and supports solo play on the AYN Odin 3 and AYN Thor.
 
-**[Open Ops 3 0.2 preview](https://github.com/Maddex712/Open-Ops-3/releases/tag/open-ops-3-v0.2-preview)** · Download **OpenOps3.apk** under Assets on the release page. GitHub’s source archives contain the separate BO3Z prototype.
+**[Open Ops 3 0.3](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.3)** · Download **OpenOps3.apk** under Assets on the release page. GitHub’s source archives contain the separate BO3Z prototype.
 
 ## What’s playable
 
 Ten maps have loaded into solo gameplay on the Thor: Shadows of Evil, Der Eisendrache, Nacht der Untoten, Verrückt, Shi No Numa, Kino der Toten, Ascension, Shangri-La, Moon and Origins. Kino der Toten reached over 100 FPS in a short Odin 3 run with the frame-rate limit raised. Performance varies by map and device, and heavier maps can fall below 60 FPS on the Thor.
 
-The launcher gives you direct access to Play, Game files, Options, and Maps and Workshop. Graphics settings and the active driver are visible before launch. This preview focuses on solo Zombies. Multiplayer and Workshop compatibility are unverified.
+The launcher gives you direct access to Play, Game files, Options, and Maps and Workshop. Graphics settings and the active driver are visible before launch. Open Ops 3 focuses on solo Zombies. Workshop item compatibility varies.
 
 ## Latest launcher improvements
 
@@ -34,6 +34,8 @@ The animated OPIII background remains throughout the launcher.
 | Where | What you can do |
 | --- | --- |
 | **Options → Display** | Set the animated OPIII background to Moving, Still, or Plain. Add a **Play OPIII** shortcut on supported Android launchers. |
+| **Maps and Workshop** | Sign in to Steam to browse, subscribe to, and download Zombies maps and mods. Restart the game after installing a map. |
+| **Options → Driver** | Browse driver releases and download a ZIP from GitHub. Select it after download. |
 | **Options → Maps** | Choose a graphics preset for each installed Zombies map. Frame rate, 3D resolution, and settings that require a restart remain global. |
 | **Options → Controls** | Swap gamepad buttons in pairs and exchange the left and right triggers. |
 | **Options → Saves** | Export local player data to a ZIP, restore a backup, or undo the last restore. |
