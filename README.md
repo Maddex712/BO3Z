@@ -29,6 +29,16 @@ The animated OPIII background remains throughout the launcher.
 - Multiplayer and Workshop compatibility remain unverified.
 - No public APK is available.
 
+## Launcher options
+
+| Where | What you can do |
+| --- | --- |
+| **Options → Display** | Set the animated OPIII background to Moving, Still, or Plain. Add a **Play OPIII** shortcut on supported Android launchers. |
+| **Options → Maps** | Choose a graphics preset for each installed Zombies map. Frame rate, 3D resolution, and settings that require a restart remain global. |
+| **Options → Controls** | Swap gamepad buttons in pairs and exchange the left and right triggers. |
+| **Options → Saves** | Export local player data to a ZIP, restore a backup, or undo the last restore. |
+| **Options → Storage** | See disk usage by category and map. Check listed game files and repair them with verified replacements from your own copy. |
+
 ## Setup for private testers
 
 1. Use an ARM64 device running Android 10 or later. Plan for about 30 GB of free storage to start with one map, and more for additional maps.
@@ -36,7 +46,7 @@ The animated OPIII background remains throughout the launcher.
 3. On Odin 3 and Thor, select the compatible Turnip build under **Options → Driver**. If you already have the matching driver ZIP, you can import it there.
 4. Select **Play**, then choose Zombies and your map from the game menu. In the launcher, use the D-pad to move, **A** to select, **B** to go back, and **Start** to launch from Home.
 
-If a map is missing, check the installed files under **Game files**. If the game stops, the launcher can show the last error and **Options → Advanced** has the log.
+If a map is missing, check **Game files** for imports and **Options → Storage** for verification and repair. If the game stops, the launcher can show the last error and **Options → Advanced** has the log.
 
 ## BO3Z source
 
