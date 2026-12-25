@@ -1,6 +1,6 @@
 # Open Ops 3
 
-**[Download Open Ops 3 v0.3.2 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.3.2/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.3.2) · [Setup](#setup)
+**[Download Open Ops 3 v0.3.3 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.3.3/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.3.3) · [Setup](#setup)
 
 Play solo *Call of Duty: Black Ops III* Zombies on ARM64 Android using your own Steam files. Open Ops 3 runs the original Zombies menus and solo matches on handhelds including the AYN Odin 3 and AYN Thor.
 
@@ -15,15 +15,21 @@ You’ll need Android 10 or later, an ARM64 device, a controller and about 30 GB
 
 ## Updating
 
-**Coming from v0.3?** Close the game and install the APK above over your current copy. Keep Open Ops 3 installed to preserve your files, settings and saves.
+Close the game and select **Update app** on the main menu or initial setup screen. Choose **Download** and allow installs from Open Ops 3 if Android asks. The launcher checks the APK and its signing certificate before Android prompts you to install it.
 
-For future releases, select **Update app** below **Maps and Workshop** or on the initial setup screen. The launcher shows the new version and download size. Choose **Download** and allow installs from Open Ops 3 if Android asks. The launcher checks the APK and its signing certificate before Android prompts you to install it.
+If your version has no **Update app** button, install the APK above over your current copy. Keep Open Ops 3 installed to preserve your files, settings and saves.
 
 ## Maps and Workshop
 
 Solo maps include Shadows of Evil, Der Eisendrache, Nacht der Untoten, Verrückt, Shi No Numa, Kino der Toten, Ascension, Shangri-La, Moon and Origins. Performance varies by map and device. Heavier maps can fall below 60 FPS on the Thor.
 
-Open **Maps and Workshop** and sign in to Steam to browse maps and mods. If your licence shows **Unconfirmed**, you can still search and open item pages. Select **Check Steam licence again** to retry. Steam must confirm ownership before you can subscribe or download. Restart the game after installing a map. Workshop compatibility varies by item.
+1. Open **Maps and Workshop** and sign in to the Steam account that owns Black Ops III.
+2. Choose a map or mod. Select **Download** under its title to install it on this device without subscribing. Choose **Subscribe** if you also want it in your Steam subscriptions.
+3. Restart the game after installing a map. Workshop compatibility varies by item.
+
+**Workshop map requirements** include files from both **Der Eisendrache** and **Zombies Chronicles**. Leave at least 4 GB free after the download.
+
+If your licence shows **Unconfirmed**, check the **Account** tab. Select **Check Steam licence again** or retry **Download**. The launcher checks your Steam library if the initial licence information is incomplete. Steam must confirm direct ownership. Family-shared copies don’t qualify.
 
 ## Launcher options
 
