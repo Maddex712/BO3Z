@@ -10,6 +10,25 @@ Ten maps have loaded into solo gameplay on the Thor: Shadows of Evil, Der Eisend
 
 The launcher gives you direct access to Play, Game files, Options, and Maps and Workshop. Graphics settings and the active driver are visible before launch. This preview focuses on solo Zombies. Multiplayer and Workshop compatibility are unverified.
 
+## Latest launcher improvements
+
+- **Storage management:** View storage usage, available space and game-file categories.
+- **Per-map graphics presets:** Configure graphics settings independently for each map. Resolution and FPS limits remain global.
+- **Controller remapping:** Customize button assignments, swap triggers and restore defaults.
+- **Save management:** Back up, restore and undo save changes.
+- **Game file verification and repair:** Verify installed game files and access repair tools.
+- **Direct-launch shortcut:** Launch directly from the Android home screen.
+
+The animated OPIII background remains throughout the launcher.
+
+### Testing status
+
+- All 29 host tests passed.
+- Launcher screenshots use simulated game data.
+- The rebuilt private APK still requires handheld testing.
+- Multiplayer and Workshop compatibility remain unverified.
+- No public APK is available.
+
 ## Setup for private testers
 
 1. Use an ARM64 device running Android 10 or later. Plan for about 30 GB of free storage to start with one map, and more for additional maps.
