@@ -1,8 +1,8 @@
 # Open Ops 3
 
-Open Ops 3 runs the original *Call of Duty: Black Ops III* Zombies on ARM64 Android using files from your own Steam copy. The private preview opens the original Zombies menus and supports solo play on the AYN Odin 3 and AYN Thor.
+Open Ops 3 runs the original *Call of Duty: Black Ops III* Zombies on ARM64 Android using files from your own Steam copy. The preview opens the original Zombies menus and supports solo play on the AYN Odin 3 and AYN Thor.
 
-**[Open Ops 3 0.2 preview](https://github.com/Maddex712/BO3Z/releases/tag/open-ops-3-v0.2-preview)** · Public release notes for the private build. The Open Ops 3 APK is not available for public download. GitHub’s source archives contain the separate BO3Z prototype.
+**[Open Ops 3 0.2 preview](https://github.com/Maddex712/BO3Z/releases/tag/open-ops-3-v0.2-preview)** · Download **OpenOps3.apk** under Assets on the release page. GitHub’s source archives contain the separate BO3Z prototype.
 
 ## What’s playable
 
@@ -39,7 +39,7 @@ The animated OPIII background remains throughout the launcher.
 | **Options → Saves** | Export local player data to a ZIP, restore a backup, or undo the last restore. |
 | **Options → Storage** | See disk usage by category and map. Check listed game files and repair them with verified replacements from your own copy. |
 
-## Setup for private testers
+## Setup
 
 1. Use an ARM64 device running Android 10 or later. Plan for about 30 GB of free storage to start with one map, and more for additional maps.
 2. Under **Game files**, choose `CoDBlkOps3_Exe` from your Mac Steam copy. Choose the Windows Steam installation’s `zone` folder, then select the Zombies maps you own and want to copy. The `video` folder is optional.
