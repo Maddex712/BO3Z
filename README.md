@@ -2,7 +2,7 @@
 
 Open Ops 3 runs the original *Call of Duty: Black Ops III* Zombies on ARM64 Android using files from your own Steam copy. The preview opens the original Zombies menus and supports solo play on the AYN Odin 3 and AYN Thor.
 
-**[Open Ops 3 0.2 preview](https://github.com/Maddex712/BO3Z/releases/tag/open-ops-3-v0.2-preview)** · Download **OpenOps3.apk** under Assets on the release page. GitHub’s source archives contain the separate BO3Z prototype.
+**[Open Ops 3 0.2 preview](https://github.com/Maddex712/Open-Ops-3/releases/tag/open-ops-3-v0.2-preview)** · Download **OpenOps3.apk** under Assets on the release page. GitHub’s source archives contain the separate BO3Z prototype.
 
 ## What’s playable
 
@@ -50,4 +50,4 @@ If a map is missing, check **Game files** for imports and **Options → Storage*
 
 ## BO3Z source
 
-This repository contains the standalone Shadows of Evil prototype for Android and Linux. Its controls, file requirements and build steps are documented separately. [Prototype guide](https://github.com/Maddex712/BO3Z/blob/b55bf0cfa514c372b6534b86b828161d019cfc50/README.md#what-you-need) · [Developer build guide](TESTING.md)
+This repository contains the standalone Shadows of Evil prototype for Android and Linux. Its controls, file requirements and build steps are documented separately. [Prototype guide](https://github.com/Maddex712/Open-Ops-3/blob/b55bf0cfa514c372b6534b86b828161d019cfc50/README.md#what-you-need) · [Developer build guide](TESTING.md)
