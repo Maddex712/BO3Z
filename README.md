@@ -1,6 +1,6 @@
 # Open Ops 3
 
-**[Download Open Ops 3 v0.4.2 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.4.2/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.4.2) · [Setup](#setup)
+**[Download Open Ops 3 v0.4.3 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.4.3/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.4.3) · [Setup](#setup)
 
 Play solo *Call of Duty: Black Ops III* Zombies on ARM64 Android using your own Steam copy. Install directly from Steam with your phone and handheld, or import files you already have. Open Ops 3 runs the original Zombies menus and solo matches on handhelds including the AYN Odin 3 and AYN Thor.
 
@@ -12,12 +12,13 @@ You’ll need an ARM64 device running Android 10 or later, a controller and a St
 
 ### Install from Steam without a PC
 
-Have your phone ready with the Steam mobile app and start with **40 GB free** on the handheld. The English Zombies install downloads about 30 GB and takes about 35 GB on disk. It includes **Shadows of Evil**. You don’t need Zombies Chronicles or Der Eisendrache for this install.
+The English base game includes **Shadows of Evil**. It downloads about 30 GB and takes about 35 GB on disk. Start with **40 GB free** for the base game. If you own DLC, check the space estimate on the install screen before you start.
 
 1. On the handheld, open **Game files → Install from Steam**.
-2. On your phone, open **Steam Guard**, scan the QR code and approve the sign-in with the account that owns the game.
-3. On the handheld, choose **Install** next to **Black Ops III**. You can leave the Steam screen during the download. To pause, select the download and choose **Pause**. To continue, return to the **Account** tab and choose **Resume**.
-4. When **Game files ready** appears, choose **Done** to return to the launcher.
+2. On your phone, open **Steam Guard** in the Steam mobile app, scan the QR code and approve sign-in with the account that owns the game.
+3. Choose **Black Ops III + owned DLC** to include the Zombies maps Steam confirms you own. **Zombies Chronicles** adds eight maps. To save space, choose **Base game only** and add maps later. If there’s no DLC on your account, choose **Install** next to **Black Ops III**.
+4. You can leave the Steam screen while the download runs. To pause, select the download and choose **Pause**. To continue, return to **Account** and choose **Resume**.
+5. When **Game files ready** appears, choose **Done** to return to the launcher.
 
 If Steam can’t confirm ownership, check the account on the **Account** tab and select **Retry**. Family-shared copies don’t qualify for direct installation.
 
@@ -27,7 +28,9 @@ In **Game files**, choose `CoDBlkOps3_Exe` from your Mac Steam copy. Choose the 
 
 ### Start playing
 
-On the Odin 3 and Thor, open **Options → Driver** and select the included Turnip build for Adreno 7xx and 8xx. Select **Play**, then choose Zombies and a map. In the launcher, use the **D-pad** to move, **A** to select, **B** to go back and **Start** to launch from Home.
+On a fresh install, Open Ops 3 selects the included **Turnip 26.3.3** driver automatically on the AYN Odin 3 and Thor. To change it, open **Options → Driver**.
+
+Select **Play**, then choose Zombies and a map. In the launcher, use the **D-pad** to move, **A** to select, **B** to go back and **Start** to launch from Home.
 
 ## Pausing a round
 
@@ -50,9 +53,11 @@ If your version has no **Update app** button, install the APK above over your cu
 
 ## Maps and Workshop
 
+**Already have the base game?** Open **Maps and Workshop → Account** and choose **Install missing maps** to add the rest of your owned Zombies maps. To pick individual maps, open the **Maps** tab. You can install Chronicles without owning Der Eisendrache and vice versa.
+
 Solo maps include Shadows of Evil, Der Eisendrache, Nacht der Untoten, Verrückt, Shi No Numa, Kino der Toten, Ascension, Shangri-La, Moon and Origins. Performance varies by map and device. Heavier maps can fall below 60 FPS on the Thor.
 
-1. Open **Maps and Workshop** and sign in to the Steam account that owns Black Ops III.
+1. For community maps and mods, open **Maps and Workshop → Workshop** and sign in to the Steam account that owns Black Ops III.
 2. Choose a map or mod. Select **Download** under its title to install it on this device without subscribing. Choose **Subscribe** if you also want it in your Steam subscriptions.
 3. Restart the game after installing a map. Workshop compatibility varies by item.
 
