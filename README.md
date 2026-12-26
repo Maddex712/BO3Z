@@ -1,6 +1,6 @@
 # Open Ops 3
 
-**[Download Open Ops 3 v0.4.0 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.4.0/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.4.0) · [Setup](#setup)
+**[Download Open Ops 3 v0.4.1 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.4.1/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.4.1) · [Setup](#setup)
 
 Play solo *Call of Duty: Black Ops III* Zombies on ARM64 Android using your own Steam files. Open Ops 3 runs the original Zombies menus and solo matches on handhelds including the AYN Odin 3 and AYN Thor.
 
@@ -15,9 +15,13 @@ You’ll need Android 10 or later, an ARM64 device, a controller and about 30 GB
 3. On Odin 3 and Thor, open **Options → Driver** and select the included Turnip build for Adreno 7xx and 8xx.
 4. Select **Play**, then choose Zombies and a map. In the launcher, use the **D-pad** to move, **A** to select, **B** to go back and **Start** to launch from Home.
 
+## Pausing a round
+
+Press **Back** to pause. In a saved round or a solo match started from **Map library**, **Start** and **Esc** also open the Open Ops 3 menu. Choose **Resume** or press **Back** again to keep playing. For a few seconds to get ready, set **Options → Controls → Resume countdown** before launching the game.
+
 ## Saving a round
 
-Press **Back → Save and leave**, choose one of three slots and wait for the launcher to return. Closing the app by itself won’t create a save. Select **Play** to pick a slot or **Start normally** to open the game menus.
+Choose **Save and leave** from the pause menu, pick one of three slots and wait for the launcher to return. Closing the app by itself won’t create a save. Select **Play** to pick a slot or **Start normally** to open the game menus.
 
 - In **Options → Controls**, enable **Round autosave** for a separate save at each detected round start. Some custom maps use different round scripts.
 - **Quick save and load** uses another slot. Choose **Select + RB** to save and **Select + LB** to load, or choose **Select + Y** and **Select + X**. Loading replaces the current match after confirmation.
