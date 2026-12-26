@@ -102,9 +102,11 @@ Workshop compatibility varies by item. Check the listing for required DLC or oth
 
 ## Updating
 
-Close the game and select **Update app** on the launcher or initial setup screen. Choose **Download** and allow Open Ops 3 to install apps if Android asks. The launcher checks the APK and signing certificate before Android prompts you to install it.
+Starting in v0.4.6, the launcher shows a prompt when it finds a newer stable release. Choose **Download** to start the update or **Later** to snooze that version for 24 hours.
 
-If you don’t have the **Update app** button, install the latest APK over your current copy to keep your game files, settings and saves.
+To check manually, close the game and select **Update app** on the launcher or initial setup screen. Allow Open Ops 3 to install apps if Android asks. The launcher checks the APK and its signing certificate before Android prompts you to install it.
+
+You can also install the [latest APK](https://github.com/Maddex712/Open-Ops-3/releases/latest/download/OpenOps3.apk) over your current copy to keep your game files, settings, and saves.
 
 ## Performance
 
