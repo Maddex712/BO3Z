@@ -1,6 +1,6 @@
 # Open Ops 3
 
-**[Download Open Ops 3 v0.4.3 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.4.3/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.4.3) · [Setup](#setup)
+**[Download Open Ops 3 v0.4.4 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.4.4/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.4.4) · [Setup](#setup)
 
 Play solo *Call of Duty: Black Ops III* Zombies on ARM64 Android using your own Steam copy. Install directly from Steam with your phone and handheld, or import files you already have. Open Ops 3 runs the original Zombies menus and solo matches on handhelds including the AYN Odin 3 and AYN Thor.
 
@@ -77,7 +77,7 @@ Set these options before launching the game. For a lower-resolution image on a 1
 | **Options → Driver** | Browse driver releases and download a ZIP from GitHub. Select it after download. |
 | **Options → Maps** | Choose a graphics preset for each installed Zombies map. Frame rate, 3D resolution, and settings that require a restart remain global. |
 | **Options → Controls** | Set up gyro aiming, auto sprint, controller mappings, save shortcuts, resume countdown, round timer and zombie counter. If a map doesn’t report pending spawns, the counter shows active enemies only. |
-| **Options → Advanced** | Enable Handheld monitor for FPS, frame time, battery and available GPU readings. |
+| **Options → Advanced** | Enable Handheld monitor for FPS, average and peak frame times, battery and available GPU readings. |
 | **Options → Saves** | Export local player data to a ZIP, restore a backup, or undo the last restore. |
 | **Options → Storage** | See disk usage by category and map. Check listed game files and repair them with verified replacements from your own copy. |
 
