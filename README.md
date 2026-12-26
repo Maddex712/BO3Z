@@ -18,6 +18,7 @@
   <a href="#setup">Setup</a> ·
   <a href="#controls">Controls</a> ·
   <a href="#maps-and-workshop">Maps and Workshop</a> ·
+  <a href="#performance">Performance</a> ·
   <a href="#updating">Updating</a> ·
   <a href="https://github.com/Maddex712/Open-Ops-3/releases/latest">Release notes</a>
 </p>
@@ -47,7 +48,9 @@ In **Game files**, select `CoDBlkOps3_Exe` from your Mac Steam copy. Choose the 
 
 ### Start a match
 
-Open **Map library → Shadows of Evil → Start solo** to jump into the base map. Choose **Play** to open the game’s Zombies menus. On a fresh install, the Odin 3 and Thor automatically select the included **Turnip 26.3.3** driver. Change it under **Options → Driver**.
+Open **Map library → Shadows of Evil → Start solo** to jump into the base map. Choose **Play** to open the game’s Zombies menus.
+
+On a fresh install, the Odin 3 and Thor automatically select the included **Turnip 26.3.3** driver. If you imported another driver and the game stops at launch, return to **Options → Driver**, select the included Turnip driver, and launch again.
 
 ## Controls
 
@@ -103,11 +106,20 @@ Close the game and select **Update app** on the launcher or initial setup screen
 
 If you don’t have the **Update app** button, install the latest APK over your current copy to keep your game files, settings and saves.
 
+## Performance
+
+Use **Options → Display → Frame rate limit** to select a rate your device can hold. Start at **60 FPS** on the Odin 3 or Thor, then check a busy area in the map you play.
+
+- **Lower the cost of the 3D scene.** Under **Display**, try one step lower in **3D resolution**. This reduces the resolution of the scene while keeping menus and HUD at the selected picture size.
+- **Tune a heavy map separately.** Open **Options → Maps** and select the **Performance** preset for that map. Try it in an open sightline, such as looking down Easy Street toward Junction in Shadows of Evil.
+- **Reduce the full picture size.** If you still want a lighter workload, set **Display → Picture size** to **1280 × 720**. Select **Spatial upscaling → Natural** if you prefer its look when the game is scaled to fit.
+
+Turn on **Options → Advanced → Handheld monitor** to check FPS and frame times. Compare settings from the same spot and camera angle.
+
 ## Troubleshooting
 
 - **Steam can’t confirm ownership.** Check that **Account** shows the account that owns the game, then select **Retry** or **Check Steam licence again**. Direct Steam installation requires ownership on that account. Steam Family Sharing cannot verify ownership for direct installation.
 - **A map is missing.** Check **Game files** for imports or use **Options → Storage** to verify and repair your files.
-- **A map runs slowly.** Performance varies by device and map. Heavier maps can fall below 60 FPS on the Thor. For a lighter workload on a 1080p screen, try **Options → Display → Picture size → 1280 × 720** and **Spatial upscaling → Natural**.
 - **The game stops.** Check the launcher’s last error or open **Options → Advanced** for the log. Include your version, device, and map when [reporting an issue](https://github.com/Maddex712/Open-Ops-3/issues).
 
 ## BO3Z prototype source
