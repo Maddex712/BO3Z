@@ -1,19 +1,33 @@
 # Open Ops 3
 
-**[Download Open Ops 3 v0.4.1 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.4.1/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.4.1) · [Setup](#setup)
+**[Download Open Ops 3 v0.4.2 for Android](https://github.com/Maddex712/Open-Ops-3/releases/download/v0.4.2/OpenOps3.apk)** · [Release notes](https://github.com/Maddex712/Open-Ops-3/releases/tag/v0.4.2) · [Setup](#setup)
 
-Play solo *Call of Duty: Black Ops III* Zombies on ARM64 Android using your own Steam files. Open Ops 3 runs the original Zombies menus and solo matches on handhelds including the AYN Odin 3 and AYN Thor.
+Play solo *Call of Duty: Black Ops III* Zombies on ARM64 Android using your own Steam copy. Install directly from Steam with your phone and handheld, or import files you already have. Open Ops 3 runs the original Zombies menus and solo matches on handhelds including the AYN Odin 3 and AYN Thor.
 
 Open **Map library** to start a solo match, mark favorites and track your best rounds. **Continue Playing** loads your latest saved round.
 
 ## Setup
 
-You’ll need Android 10 or later, an ARM64 device, a controller and about 30 GB of free space for one map. Allow more space for additional maps. You supply the game program and map files.
+You’ll need an ARM64 device running Android 10 or later, a controller and a Steam copy of Black Ops III that includes Zombies. Install **OpenOps3.apk** on the handheld. The APK contains no game files.
 
-1. Install **OpenOps3.apk**. Open **Game files** and choose `CoDBlkOps3_Exe` from your Mac Steam copy.
-2. Choose the `zone` folder from your Windows Steam installation and select the Zombies maps you own. The `video` folder is optional.
-3. On Odin 3 and Thor, open **Options → Driver** and select the included Turnip build for Adreno 7xx and 8xx.
-4. Select **Play**, then choose Zombies and a map. In the launcher, use the **D-pad** to move, **A** to select, **B** to go back and **Start** to launch from Home.
+### Install from Steam without a PC
+
+Have your phone ready with the Steam mobile app and start with **40 GB free** on the handheld. The English Zombies install downloads about 30 GB and takes about 35 GB on disk. It includes **Shadows of Evil**. You don’t need Zombies Chronicles or Der Eisendrache for this install.
+
+1. On the handheld, open **Game files → Install from Steam**.
+2. On your phone, open **Steam Guard**, scan the QR code and approve the sign-in with the account that owns the game.
+3. On the handheld, choose **Install** next to **Black Ops III**. You can leave the Steam screen during the download. To pause, select the download and choose **Pause**. To continue, return to the **Account** tab and choose **Resume**.
+4. When **Game files ready** appears, choose **Done** to return to the launcher.
+
+If Steam can’t confirm ownership, check the account on the **Account** tab and select **Retry**. Family-shared copies don’t qualify for direct installation.
+
+### Import files from a PC
+
+In **Game files**, choose `CoDBlkOps3_Exe` from your Mac Steam copy. Choose the `zone` folder from your Windows Steam installation and select the Zombies maps you own. The `video` folder is optional.
+
+### Start playing
+
+On the Odin 3 and Thor, open **Options → Driver** and select the included Turnip build for Adreno 7xx and 8xx. Select **Play**, then choose Zombies and a map. In the launcher, use the **D-pad** to move, **A** to select, **B** to go back and **Start** to launch from Home.
 
 ## Pausing a round
 
@@ -44,11 +58,13 @@ Solo maps include Shadows of Evil, Der Eisendrache, Nacht der Untoten, Verrückt
 
 The launcher can prepare shared Workshop files from standard Zombies. Check each item’s requirements for specific DLC or other items. Leave at least 4 GB free after the download.
 
-If your licence shows **Unconfirmed**, check the **Account** tab. Select **Check Steam licence again** or retry **Download**. The launcher checks your Steam library if the initial licence information is incomplete. Steam must confirm direct ownership. Family-shared copies don’t qualify.
+If your licence shows **Unconfirmed**, check the **Account** tab. On **Maps** or **Workshop**, select **Check Steam licence again** or retry **Download**.
 
 ## Launcher options
 
-Set these before launching the game. For a lower-resolution image on a 1080p screen, try **Picture size → 1280 × 720** and **Spatial upscaling → Natural**. Sharp increases edge contrast. These filters use the current frame and do not generate extra frames.
+To soften sudden jumps in brightness, enable **Options → Display → Reduce light flashes** and relaunch the game. This can also soften intentional flashes.
+
+Set these options before launching the game. For a lower-resolution image on a 1080p screen, try **Picture size → 1280 × 720** and **Spatial upscaling → Natural**. Sharp increases edge contrast. These filters use the current frame and do not generate extra frames.
 
 | Where | What you can do |
 | --- | --- |
