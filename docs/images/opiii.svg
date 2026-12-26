@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 54" width="240" height="108">
+  <title>Open Ops 3</title>
+  <rect width="120" height="54" rx="10" fill="#14181b"/>
+  <g transform="translate(21 14)" fill-rule="evenodd">
+    <path fill="#f3f0e9" d="M4,0 H18 L22,4 V22 L18,26 H4 L0,22 V4 Z M8,6 L7,7 V19 L8,20 H14 L15,19 V7 L14,6 Z"/>
+    <path fill="#f3f0e9" d="M25,0 H43 L47,4 V14 L43,18 H32 V26 H25 Z M32,6 V12 H39 L40,11 V7 L39,6 Z"/>
+    <path fill="#ffa833" d="M51,2 L53,0 H58 V24 L56,26 H51 Z M61,2 L63,0 H68 V24 L66,26 H61 Z M71,2 L73,0 H78 V24 L76,26 H71 Z"/>
+  </g>
+</svg>

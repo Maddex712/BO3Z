@@ -31,7 +31,7 @@ zone="/path/to/Call of Duty Black Ops III/zone"
 bash tests/viewer.sh "$zone"
 ```
 
-See [controls and gameplay](README.md#controls). In exploration mode, keys 1 through 4 return to the initial spawns. F switches to a free camera with Q and E for descent and ascent. T toggles textures.
+See [controls and gameplay](https://github.com/Maddex712/Open-Ops-3/blob/b55bf0cfa514c372b6534b86b828161d019cfc50/README.md#controls). In exploration mode, keys 1 through 4 return to the initial spawns. F switches to a free camera with Q and E for descent and ascent. T toggles textures.
 
 ### Run desktop checks
 
@@ -88,7 +88,7 @@ The script reads the map and shared XPAK indices, copies the required compressed
 
 On first launch, select the prepared directory in Android's folder picker. The app remembers the read permission. A complete local Steam `zone` directory with seekable files also works as input. Loading and menu text use the Android UI while the scene opens. The match renders at 1280 × 720. The single-screen layout targets the upper display.
 
-See [controller mappings](README.md#controls). To use a keyboard in the Android emulator, move with WASD and look with IJKL.
+See [controller mappings](https://github.com/Maddex712/Open-Ops-3/blob/b55bf0cfa514c372b6534b86b828161d019cfc50/README.md#controls). To use a keyboard in the Android emulator, move with WASD and look with IJKL.
 
 ## Compare CPUs on the PC
 
@@ -104,7 +104,7 @@ The desktop test uses a surfaceless GLES context and reads pixels back from Mesa
 
 Use an x86_64 Android emulator with OpenGL ES 3 and a prepared game folder in Documents. Check that the folder choice persists on relaunch and that the map opens without missing assets. Inspect the `BO3Z` log for sound loading errors.
 
-Try the [first match routes](README.md#first-match). Before powering the alley box, check that the machine refuses a purchase without deducting points. After the shock, verify that the dial moves and the hum fades as you leave. Match log entries 23–27 (zero-based) show the high sound bits, grapple index (−1 when inactive), eye height, transformer volume and loop cue. Check that pausing freezes movement and Beast time. After returning to the basin, confirm the original body position and ammo count.
+Try the [first match routes](https://github.com/Maddex712/Open-Ops-3/blob/b55bf0cfa514c372b6534b86b828161d019cfc50/README.md#first-match). Before powering the alley box, check that the machine refuses a purchase without deducting points. After the shock, verify that the dial moves and the hum fades as you leave. Match log entries 23–27 (zero-based) show the high sound bits, grapple index (−1 when inactive), eye height, transformer volume and loop cue. Check that pausing freezes movement and Beast time. After returning to the basin, confirm the original body position and ammo count.
 
 For the Junction crane, pause during the swing and resume. Verify that the case appears after impact and only a human can take it. Android state entry 20 reports 5 for pickup, 6 for placement, 7 for starting the ritual, 8 for taking the Gateworm and 9 for a missing Summoning Key. Entry 22 holds the Summoning Key in bit 0, Fountain Pen in bit 1, magician’s Gateworm in bit 2, Detective Badge in bit 3 and detective’s Gateworm in bit 4. Placing the pen should clear only bit 1. A fresh match should reset the crane and all five bits.
 
